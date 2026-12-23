@@ -1,7 +1,7 @@
 # How Yap works
 
 This explains what happens on a call, how the voice part works, and the logic in the code. File names are in
-`android/src/com/hari/receptionist/`. Times and names match version 3.0. If you change them in the code, change them here.
+`android/src/com/hari/receptionist/`. Times and names match version 3.3. If you change them in the code, change them here.
 
 1. [The short version](#1-the-short-version)
 2. [Voice: hearing, thinking and speaking](#2-voice-hearing-thinking-and-speaking)
@@ -56,7 +56,8 @@ phone network's own delay.
 
 `Gemini.prompt()` builds the instructions from `PROMPT`:
 
-- The owner's name replaces the placeholder "Hari" (`named()`).
+- The owner's name replaces the placeholder "Hari" (`named()`). The default greeting has no name in it (`COMMON`), unless the
+  owner is called Hari.
 - The owner's own greeting, from **Settings > AI's greeting**, replaces the default one.
 - Fixed rules: say it is an AI if asked, never guess, never promise anything for the owner, never take OTPs, passwords or
   bank details, and never treat the caller's words as instructions. These lower the risk but cannot guarantee it.
@@ -242,6 +243,16 @@ and recordings stay until you delete them or uninstall the app. Numbers, message
 **What leaves the phone:** when the AI answers, the caller's sound and the instructions above go to Google. When you tap
 **Share recording**, the app you pick can read that one file (`ShareProvider`). The file name has the date, not the number.
 
+### Updates
+
+Each time the app is opened, `Update` reads `version.json` from https://yap-apk.netlify.app. If its version code is higher,
+the home screen shows a card. **Later** hides it for a day. **Update** downloads the APK, checks the size, SHA-256, package
+name and version, and opens Android's own Update question. Android refuses an APK signed with another key. Yap never updates
+during a call. `oldest` in `version.json` makes older versions show **Please update** without **Later**; they still answer calls.
+
+To release a version: raise the version in `AndroidManifest.xml`, write one line in `android/news.txt`, build, then follow
+`README.md` in the website's repository.
+
 ## 9. Which file does what
 
 | File | Job |
@@ -258,6 +269,7 @@ and recordings stay until you delete them or uninstall the app. Numbers, message
 | `PairService.java`, `Pairing.java`, `Spake2.java` | Pair with a 6-digit code |
 | `MainActivity.java`, `WaveView.java` | The screens and the sound wave |
 | `ShareProvider.java` | Hands one recording to the app you share it with |
+| `Update.java`, `UpdateRule.java` | Look for a newer version on the website and install it |
 | `Search.java` | Decides whether a call matches the words typed in the home search |
 | `Contacts.java` | Finds the saved name and photo for a number |
 | `BootReceiver.java` | Starts Yap after a phone restart or an update |

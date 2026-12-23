@@ -34,8 +34,9 @@ Run the build and `android/test.sh` after every change to `android/`.
 - On the realme, only a media `AudioTrack` pointed at the phone line reaches the caller. Android's official call
   injection fails there and is only a fallback. Only a real call proves audio works.
 - `tests/gemini_live.py` reads `PROMPT`, the address and the model out of `Gemini.java` with regular expressions. Keep their
-  layout. `Gemini.greeting()` also finds the default greeting by the text `say: ` in `PROMPT`.
-- `PROMPT` uses "Hari" as a placeholder. `Gemini.named()` swaps in the owner's name.
+  layout. `Gemini.first()` also finds Hari's greeting by the text `say: ` in `PROMPT`.
+- `PROMPT` uses "Hari" as a placeholder. `Gemini.named()` swaps in the owner's name. Other owners get the greeting
+  `COMMON`, which has no name in it.
 - `android/shrink.pro` must keep `com.hari.receptionist` and `org.conscrypt` whole. They are started by name or from native code.
 - The package name `com.hari.receptionist` and the signing key must stay the same, or updates will not install.
 - Raise `versionCode` and `versionName` in `AndroidManifest.xml` for each version that is installed.

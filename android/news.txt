@@ -1,0 +1,1 @@
+Yap can now update itself. Also a new default greeting and help with the Gemini key.
