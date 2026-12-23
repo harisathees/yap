@@ -1,7 +1,7 @@
 # How Yap works
 
 This explains what happens on a call, how the voice part works, and the logic in the code. File names are in
-`android/src/com/hari/receptionist/`. Times and names match version 2.5. If you change them in the code, change them here.
+`android/src/com/hari/receptionist/`. Times and names match version 2.8. If you change them in the code, change them here.
 
 1. [The short version](#1-the-short-version)
 2. [Voice: hearing, thinking and speaking](#2-voice-hearing-thinking-and-speaking)
@@ -189,13 +189,18 @@ sends a newer `VERSION` and the helper replaces itself with the new code. Betwee
 
 ### Pairing, once
 
+**Know more** in the tour opens the help at https://yap-apk.netlify.app/#pairing (the website, repository `yap-static`).
+
 `PairService` and `Pairing` do what `adb pair` does, but on the phone itself:
 
-1. You turn on Wireless debugging and open **Pair device with pairing code**.
-2. You type the 6 digits into Yap's notification, because leaving that settings screen cancels the code.
-3. `Spake2` proves to Android that both sides know the code, without sending it.
-4. Android remembers Yap's public key (`AdbKey`).
-5. Yap gives itself `WRITE_SECURE_SETTINGS`, so that it can turn Wireless debugging on by itself later.
+1. Yap checks for Wi-Fi first. If there is none, it opens Android's Wi-Fi panel (apps can't switch Wi-Fi on themselves). If
+   Wi-Fi drops while pairing, the notification says so, and tapping it opens the panel.
+2. You turn on Wireless debugging and open **Pair device with pairing code**.
+3. You type the 6 digits into Yap. Android cancels the code as soon as its screen is paused, so Yap asks for split screen,
+   where both apps stay active. If the phone does not split, the code can be typed into Yap's notification instead.
+4. `Spake2` proves to Android that both sides know the code, without sending it.
+5. Android remembers Yap's public key (`AdbKey`).
+6. Yap gives itself `WRITE_SECURE_SETTINGS`, so that it can turn Wireless debugging on by itself later.
 
 Yap also sets `adb_allowed_connection_time` to 0. Otherwise Android would forget the pairing after 7 days.
 

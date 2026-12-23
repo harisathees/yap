@@ -14,6 +14,11 @@ import java.util.concurrent.*;
 class Starter {
     static boolean ready(Context c) { return c.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED; }
     static int setting(Context c, String k) { try { return (int) Settings.Global.getLong(c.getContentResolver(), k, 0); } catch (SecurityException e) { return -1; } }  // -1: Android will not say
+    static boolean wifi(Context c) {
+        ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+        for (Network n : cm.getAllNetworks()) { NetworkCapabilities k = cm.getNetworkCapabilities(n); if (k != null && k.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return true; }
+        return false;
+    }
     static AdbKey key(Context c) throws Exception { return AdbKey.load(c.getFileStreamPath("adb.key")); }
 
     private static String grant(Context c, Adb a) throws Exception {
@@ -35,9 +40,7 @@ class Starter {
     /** Turns wireless debugging on, starts the helper, and turns it off again if it was off before. */
     static synchronized String start(Context c) {
         if (!ready(c)) return "Finish the setup in Settings";
-        ConnectivityManager cm = c.getSystemService(ConnectivityManager.class); boolean wifi = false;
-        for (Network n : cm.getAllNetworks()) { NetworkCapabilities k = cm.getNetworkCapabilities(n); if (k != null && k.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) wifi = true; }
-        if (!wifi) return "Connect to Wi-Fi once to start";
+        if (!wifi(c)) return "Connect to Wi-Fi once to start";
         ContentResolver r = c.getContentResolver();
         if (setting(c, "adb_enabled") == 0) return "Turn on USB debugging in Developer options";
         boolean was = setting(c, "adb_wifi_enabled") == 1;

@@ -332,15 +332,39 @@ public class MainActivity extends Activity {
     }
 
     // ---- welcome tour
-    private int step; private String tourShown = "";
-    static final int LAST = 6;
-    private void toStep(int n) { step = Math.max(0, Math.min(LAST, n)); if (!demo) prefs().edit().putInt("step", step).apply(); go("welcome"); }
-    private String tourState() { return step == 1 || step == 5 ? "typing" + step + (step == 5 ? test : "") : step + "" + granted() + battery() + Starter.ready(this) + Contacts.allowed(this) + PairService.status + aiOn() + recOn(); }
+    private int step; private boolean demoWifi, demoPair; private String tourShown = "";
+    static final int LAST = 6; private static final String HELP = "https://yap-apk.netlify.app/#pairing";
+    private void toStep(int n) { step = Math.max(0, Math.min(LAST, n)); if (!demo) prefs().edit().putInt("step", step).apply(); go("welcome"); if (step == 4 && !demo && !Starter.ready(this) && !wifi()) askWifi(); }
+    private boolean wifi() { return demo ? demoWifi : Starter.wifi(this); }
+    private static String buildName() {  // what each maker calls the line to tap
+        String m = Build.MANUFACTURER.toLowerCase(Locale.ROOT); if (m.matches("xiaomi|redmi|poco")) return "OS version (or MIUI version)";
+        return m.equals("samsung") ? "Software information, then Build number" : m.matches("vivo|iqoo") ? "Software version" : Starter.colorOs() ? "Version, then Build number (or Version number)" : "Build number";
+    }
+    /** Next to Yap where the phone can split its screen: the pairing code dies as soon as Settings is covered. */
+    private void besideSettings() {
+        try { startActivity(new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)); } catch (ActivityNotFoundException e) { open(Settings.ACTION_SETTINGS); }
+    }
+    /** Short on purpose: it has to fit half a screen with the keyboard open. */
+    private void codeScreen(LinearLayout l, LinearLayout foot) {
+        l.removeAllViews(); boolean split = demo || isInMultiWindowMode(), code = demo || PairService.status.equals(PairService.CODE);
+        LinearLayout c = card(l, LILAC, 4); text(c, demo ? PairService.CODE : PairService.status, 20, DARK, big);
+        text(c, !wifi() ? "Tap Open Wi-Fi below." : !split ? "Leaving Settings cancels the code. Open your recent apps and put Yap and Settings in split screen, or type the code in my notification." : code ? "Keep the code on screen while you type it here." : "In Settings, tap the words Wireless debugging, then Pair device with pairing code.", 15, DARK, null);
+        if (!PairService.problem.isEmpty()) text(l, PairService.problem, 15, ink, mid).setPadding(dp(4), dp(10), dp(4), 0);
+        if (!wifi()) pill(foot, "Open Wi-Fi", ink, bg, this::askWifi);
+        else if (split) {
+            EditText n = new EditText(this); n.setInputType(InputType.TYPE_CLASS_NUMBER); n.setSingleLine(); n.setHint("000000"); n.setTextSize(30); n.setTypeface(big); n.setLetterSpacing(0.25f); n.setGravity(Gravity.CENTER); n.setTextColor(ink); n.setHintTextColor(soft); n.setBackground(round(card, 24)); n.setPadding(dp(22), dp(10), dp(22), dp(10)); n.setFilters(new InputFilter[]{new InputFilter.LengthFilter(6)}); n.setContentDescription("6-digit pairing code"); l.addView(n, wide(10)); if (code) n.requestFocus();
+            pill(foot, "Pair", ink, bg, () -> { String v = n.getText().toString(); if (v.length() != 6) { toast("Type all 6 digits"); return; } if (!demo) startService(new Intent(this, PairService.class).putExtra("typed", v)); });
+        }
+        pill(l, "Open Settings again", card2, ink, this::besideSettings); pill(l, "Cancel", card, ink, () -> { stopService(new Intent(this, PairService.class)); PairService.status = PairService.problem = ""; draw(false); });
+    }
+    private void askWifi() { toast("Connect to Wi-Fi first"); open(Settings.Panel.ACTION_WIFI); }  // Android lets only the owner switch Wi-Fi on
+    private String tourState() { return step == 1 || step == 5 ? "typing" + step + (step == 5 ? test : "") : step + "" + granted() + battery() + Starter.ready(this) + Contacts.allowed(this) + PairService.status + PairService.problem + PairService.running + isInMultiWindowMode() + wifi() + aiOn() + recOn(); }
     private boolean has(String p) { return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
     private void open(String action) { try { startActivity(new Intent(action)); } catch (ActivityNotFoundException e) { startActivity(new Intent(Settings.ACTION_SETTINGS)); } }
-    private void point(LinearLayout l, String mark, int color, String title, String about, Boolean done) {
+    private void point(LinearLayout l, String mark, int color, String title, String about, Boolean done) { point(l, mark, color, title, about, done, "Allowed"); }
+    private void point(LinearLayout l, String mark, int color, String title, String about, Boolean done, String yes) {
         LinearLayout r = row(), t = column(); r.setBackground(round(card, 24)); r.setPadding(dp(16), dp(14), dp(16), dp(14)); TextView m = text(r, mark, 18, DARK, big); m.setGravity(Gravity.CENTER); m.setBackground(round(color, 22)); m.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
-        t.setPadding(dp(14), 0, dp(8), 0); text(t, title, 17, ink, mid); text(t, about, 14.5f, soft, null); r.addView(t, grow()); if (done != null) { TextView s = text(r, done ? "Allowed" : "Needed", 12.5f, done ? DARK : ink, mid); s.setBackground(round(done ? LIME : card2, 14)); s.setPadding(dp(11), dp(4), dp(11), dp(5)); } l.addView(r, wide(10));
+        t.setPadding(dp(14), 0, dp(8), 0); text(t, title, 17, ink, mid); text(t, about, 14.5f, soft, null); r.addView(t, grow()); if (done != null) { TextView s = text(r, done ? yes : "Needed", 12.5f, done ? DARK : ink, mid); s.setBackground(round(done ? LIME : card2, 14)); s.setPadding(dp(11), dp(4), dp(11), dp(5)); } l.addView(r, wide(10));
     }
     private static String cleanName(EditText n) { return n.getText().toString().replaceAll("[^\\p{L}\\p{M} .]", "").trim(); }
     private void autoStart() {
@@ -378,14 +402,17 @@ public class MainActivity extends Activity {
         }
         if (step == 4) {
             if (ready) { LinearLayout c = card(l, LIME, 10); text(c, "Connected", 26, DARK, big); text(c, "You won't need to do this again, unless you reinstall the app.", 16, DARK, null); pill(foot, "Next", ink, bg, next); }
+            else if (PairService.running || demo && demoPair) codeScreen(l, foot);
             else {
-                point(l, "1", FUN[0], "Turn on Developer options", "In About phone, tap Build number (or Version, then Build number) 7 times.", null); pill(l, "Open About phone", card2, ink, () -> open(Settings.ACTION_DEVICE_INFO_SETTINGS));
-                point(l, "2", FUN[1], "Turn on these switches", "In Developer options: USB debugging and Wireless debugging. You need Wi-Fi." + (Starter.colorOs() ? " On this phone, also turn on Disable permission monitoring." : ""), null);
+                point(l, "1", FUN[3], "Connect to Wi-Fi", wifi() ? "Stay on Wi-Fi until we're done." : "Pairing only works on Wi-Fi. Mobile data isn't enough.", wifi(), "Connected"); if (!wifi()) pill(l, "Open Wi-Fi", card2, ink, this::askWifi);
+                point(l, "2", FUN[0], "Turn on Developer options", "Open About phone and tap " + buildName() + " 7 times. The name differs between phones: look for Build number, Version number or Software version.", null); pill(l, "Open About phone", card2, ink, () -> open(Settings.ACTION_DEVICE_INFO_SETTINGS));
+                point(l, "3", FUN[1], "Turn on these switches", "In Developer options: USB debugging and Wireless debugging." + (Starter.colorOs() ? " On this phone, also turn on Disable permission monitoring." : ""), null);
                 String maker = Build.MANUFACTURER.toLowerCase(Locale.ROOT); if (maker.matches("xiaomi|redmi|poco")) point(l, "!", FUN[5], "On this phone", "Also turn on USB debugging (Security settings) in Developer options.", null); else if (maker.equals("samsung")) point(l, "!", FUN[5], "On this phone", "If USB debugging is greyed out, turn off Auto Blocker in Settings, Security and privacy.", null);
-                point(l, "3", FUN[2], "Pair", "Tap Start pairing below. Open Wireless debugging, then Pair device with pairing code. Pull down my notification and type the 6 digits there.", null);
+                point(l, "4", FUN[2], "Pair", "Tap Start pairing below. Tap the words Wireless debugging, then Pair device with pairing code. Then type the 6 digits here. I ask for split screen, because closing Settings cancels the code.", null);
+                pill(l, "Know more", card2, ink, () -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(HELP))); } catch (ActivityNotFoundException e) { toast("No browser found"); } });
                 if (!PairService.status.isEmpty()) { LinearLayout c = card(l, LILAC, 10); text(c, PairService.status, 17, DARK, mid); }
                 text(l, "Good to know: this gives the app powerful access, so only continue if you trust it. I also stop Android from forgetting approved connections after 7 days. Some banking apps complain while Developer options is on.", 14, soft, null).setPadding(dp(4), dp(16), dp(4), 0);
-                pill(foot, "Start pairing", ink, bg, () -> { if (!has(PERMS[3])) { toast("Allow notifications first"); toStep(2); return; } startForegroundService(new Intent(this, PairService.class)); open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS); });
+                pill(foot, "Start pairing", ink, bg, () -> { if (!has(PERMS[3])) { toast("Allow notifications first"); toStep(2); return; } if (!wifi()) { askWifi(); return; } startForegroundService(new Intent(this, PairService.class)); besideSettings(); });
             }
         }
         if (step == 5) {
@@ -400,9 +427,9 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Made-up calls for checking the screens: adb shell am start -n com.hari.receptionist/.MainActivity --ez demo true [--ei step 0-6 | --ei call 0-2 | --es page settings]
+    // Made-up calls for checking the screens: adb shell am start -n com.hari.receptionist/.MainActivity --ez demo true [--ei step 0-6 [--ez wifi true --ez pair true] | --ei call 0-2 | --es page settings]
     private void demoPage(Intent i) {
-        page = i.hasExtra("step") ? "welcome" : i.hasExtra("call") ? "call" : "settings".equals(i.getStringExtra("page")) || "about".equals(i.getStringExtra("page")) ? i.getStringExtra("page") : "home"; step = i.getIntExtra("step", 0); openCall = sample().get(i.getIntExtra("call", 0)).time;
+        page = i.hasExtra("step") ? "welcome" : i.hasExtra("call") ? "call" : "settings".equals(i.getStringExtra("page")) || "about".equals(i.getStringExtra("page")) ? i.getStringExtra("page") : "home"; step = i.getIntExtra("step", 0); demoWifi = i.getBooleanExtra("wifi", false); demoPair = i.getBooleanExtra("pair", false); openCall = sample().get(i.getIntExtra("call", 0)).time;
     }
     private List<CallStore.Call> sample() {
         CallStore.Call a = new CallStore.Call(), b = new CallStore.Call(), c = new CallStore.Call(); long now = System.currentTimeMillis() / 3600000 * 3600000; a.time = now - 7200000; a.number = "+91 00000 00001"; a.name = "Kumar"; a.note = "Meeting tomorrow at 10 AM."; a.seconds = 42;
