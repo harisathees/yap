@@ -1,7 +1,7 @@
 # How Yap works
 
 This explains what happens on a call, how the voice part works, and the logic in the code. File names are in
-`android/src/com/hari/receptionist/`. Times and names match version 3.3. If you change them in the code, change them here.
+`android/src/com/hari/receptionist/`. Times and names match version 3.4. If you change them in the code, change them here.
 
 1. [The short version](#1-the-short-version)
 2. [Voice: hearing, thinking and speaking](#2-voice-hearing-thinking-and-speaking)

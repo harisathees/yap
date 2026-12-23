@@ -1,6 +1,7 @@
 package com.hari.receptionist;
 
 import android.Manifest;
+import android.animation.*;
 import android.app.*;
 import android.content.*;
 import android.content.pm.PackageManager;
@@ -15,6 +16,7 @@ import android.text.*;
 import android.text.format.DateUtils;
 import android.view.*;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.animation.*;
 import android.view.inputmethod.*;
 import android.widget.*;
 import java.io.*;
@@ -28,7 +30,7 @@ public class MainActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper()); private final Map<String, String> names = new HashMap<>();
     private int bg, card, card2, ink, soft, link, warn, shown = -1; private boolean dark, demo; private Typeface big, mid;
     private String page = "home", filter = "all", test = ""; private long openCall; private int most = 30, homeAt; private String query = ""; private boolean searching; private List<CallStore.Call> calls; private LinearLayout bar, rows; private EditText find; private LinearLayout chips; private TextView updating; private boolean wantUpdate, demoUpdate; private int updateShown; private int tall; private final Map<String, Bitmap> photos = new java.util.concurrent.ConcurrentHashMap<>(); private final Set<String> looked = java.util.concurrent.ConcurrentHashMap.newKeySet(); private final java.util.concurrent.ExecutorService loader = java.util.concurrent.Executors.newSingleThreadExecutor();
-    private TextView status, result, clock; private WaveView wave, track; private View take; private LinearLayout checks; private String checked = ""; private MediaPlayer player; private ImageView play;
+    private TextView status, result, clock; private WaveView wave, track; private View take; private LinearLayout checks; private String checked = ""; private MediaPlayer player; private ImageView play, themeIcon; private boolean changing;
 
     // ---- building blocks
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
@@ -68,16 +70,39 @@ public class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b); requestWindowFeature(Window.FEATURE_NO_TITLE); demo = getIntent().getBooleanExtra("demo", false);
-        dark = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        bg = dark ? 0xFF0B0B0F : 0xFFF5F3EC; card = dark ? 0xFF18181F : 0xFFFFFFFF; card2 = dark ? 0xFF26262F : 0xFFE9E6DB; ink = dark ? 0xFFF7F7F2 : 0xFF14140F; soft = dark ? 0xFFA3A3B0 : 0xFF5F5F57; link = dark ? LIME : ink; warn = dark ? 0xFFFF8A66 : 0xFFB93A14;
+        colours(night(getResources().getConfiguration()));
         big = font(800); mid = font(600);
-        getWindow().setStatusBarColor(bg); getWindow().setNavigationBarColor(bg); if (!dark) getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        bars();
         if (demo) demoPage(getIntent());
         else if (!prefs().getBoolean("welcomed", false)) { if (!prefs().getString("key", "").isEmpty() && Starter.ready(this)) prefs().edit().putBoolean("welcomed", true).apply(); else { page = "welcome"; step = prefs().getInt("step", 0); } }
-        draw(false);
+        if (b != null && !page.equals("welcome") && !b.getString("page", "welcome").equals("welcome")) { page = b.getString("page"); openCall = b.getLong("call"); }  // the same place after a change of colours
+        draw(false); final int at = b == null ? 0 : b.getInt("at"); if (at > 0 && scroller != null) { final ScrollView v = scroller; v.post(() -> v.scrollTo(0, at)); }
+    }
+    private static boolean night(Configuration c) { return (c.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; }
+    private void colours(boolean night) {
+        dark = night; bg = dark ? 0xFF0B0B0F : 0xFFF5F3EC; card = dark ? 0xFF18181F : 0xFFFFFFFF; card2 = dark ? 0xFF26262F : 0xFFE9E6DB; ink = dark ? 0xFFF7F7F2 : 0xFF14140F; soft = dark ? 0xFFA3A3B0 : 0xFF5F5F57; link = dark ? LIME : ink; warn = dark ? 0xFFFF8A66 : 0xFFB93A14;
+    }
+    private void bars() { getWindow().setStatusBarColor(bg); getWindow().setNavigationBarColor(bg); barIcons(); }
+    private void barIcons() { getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR); }
+    @Override public void onConfigurationChanged(Configuration c) { super.onConfigurationChanged(c); if (night(c) != dark) recolour(null); }  // the phone changed its theme
+    /** Draws the page in the other colours: a circle that grows out of the button that was tapped, or a short fade. */
+    private void recolour(View from) {
+        ViewGroup root = findViewById(android.R.id.content); int w = root.getWidth(), h = root.getHeight(); if (w == 0 || h == 0) { colours(!dark); bars(); draw(false); return; }
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); root.draw(new Canvas(b)); ImageView old = new ImageView(this); old.setImageBitmap(b); old.setScaleType(ImageView.ScaleType.FIT_XY); old.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int[] a = new int[2], z = new int[2]; if (from != null) { from.getLocationInWindow(a); root.getLocationInWindow(z); } final int x = from == null ? 0 : a[0] - z[0] + from.getWidth() / 2, y = from == null ? 0 : a[1] - z[1] + from.getHeight() / 2, was = bg;
+        colours(!dark); draw(false); final View page = root.getChildAt(0); final int now = bg; FrameLayout.LayoutParams full = new FrameLayout.LayoutParams(-1, -1);
+        if (from == null) { bars(); root.addView(old, full); old.animate().alpha(0).setDuration(260).withEndAction(() -> root.removeView(old)); return; }
+        root.addView(old, 0, full); page.setVisibility(View.INVISIBLE); changing = true;
+        page.post(() -> {
+            page.setVisibility(View.VISIBLE); if (!page.isAttachedToWindow()) { changing = false; bars(); root.removeView(old); return; }
+            Animator c = ViewAnimationUtils.createCircularReveal(page, x, y, 0, (float) Math.hypot(Math.max(x, w - x), Math.max(y, h - y))); c.setDuration(520); c.setInterpolator(new PathInterpolator(0.4f, 0, 0.2f, 1));
+            c.addListener(new AnimatorListenerAdapter() { @Override public void onAnimationEnd(Animator q) { changing = false; root.removeView(old); bars(); } }); c.start();
+            ValueAnimator t = ValueAnimator.ofArgb(was, now); t.setDuration(300); t.addUpdateListener(q -> { int m = (int) q.getAnimatedValue(); getWindow().setStatusBarColor(m); getWindow().setNavigationBarColor(m); if (q.getAnimatedFraction() > 0.4f) barIcons(); }); t.start();
+            if (themeIcon != null) { themeIcon.setRotation(-120); themeIcon.setScaleX(0.4f); themeIcon.setScaleY(0.4f); themeIcon.animate().rotation(0).scaleX(1).scaleY(1).setDuration(520).setInterpolator(new OvershootInterpolator(1.6f)); }
+        });
     }
     private Typeface font(int weight) { Typeface t = new Typeface.Builder(getAssets(), "fonts/bricolage.ttf").setFontVariationSettings("'wght' " + weight + ", 'opsz' 24").build(); return t == null ? Typeface.DEFAULT_BOLD : t; }
-    @Override protected void onNewIntent(Intent i) { demo = i.getBooleanExtra("demo", false); if (demo) { demoPage(i); scroller = null; draw(false); final int down = i.getIntExtra("down", 0); if (down > 0 && scroller != null) { final ScrollView v = scroller; v.post(() -> v.scrollTo(0, dp(down))); } if (i.getBooleanExtra("keyhelp", false)) keyHelp(); } else if (!page.equals("welcome") || prefs().getBoolean("welcomed", false)) go("home"); }
+    @Override protected void onNewIntent(Intent i) { setIntent(i); demo = i.getBooleanExtra("demo", false); if (demo) { demoPage(i); scroller = null; draw(false); final int down = i.getIntExtra("down", 0); if (down > 0 && scroller != null) { final ScrollView v = scroller; v.post(() -> v.scrollTo(0, dp(down))); } if (i.getBooleanExtra("keyhelp", false)) keyHelp(); } else if (!page.equals("welcome") || prefs().getBoolean("welcomed", false)) go("home"); }
     @Override public void onBackPressed() { if (page.equals("home") && searching) closeSearch(); else if (page.equals("welcome") && step > 0) toStep(step - 1); else if (page.equals("about")) go("settings"); else if (page.equals("home") || page.equals("welcome") && !prefs().getBoolean("welcomed", false)) super.onBackPressed(); else go("home"); }
     @Override protected void onResume() { super.onResume(); if (!CallService.running && (CallService.ai(this) || CallService.record(this))) CallService.sync(this); names.clear(); looked.clear(); shown = -1; h.post(refresh);
         if (!demo && prefs().getBoolean("welcomed", false)) { if (wantUpdate && getPackageManager().canRequestPackageInstalls()) { wantUpdate = false; Update.install(this); } else Update.check(this, false); } }
@@ -111,7 +136,9 @@ public class MainActivity extends Activity {
     // ---- home
     private void home(boolean slide) {
         LinearLayout l = screen(slide), r = row(); boolean any = aiOn() || recOn(); int back = any ? LIME : card, on = any ? DARK : ink;
-        r.setMinimumHeight(dp(64)); text(r, CallService.owner(this).isEmpty() ? "Hey there" : "Hey " + CallService.owner(this), 30, ink, big).setLayoutParams(grow()); ImageView g = icon(R.drawable.ic_tune, ink, card, 48, 12); g.setContentDescription("Settings"); r.addView(press(g, () -> go("settings"))); l.addView(r); updateCard(l);
+        r.setMinimumHeight(dp(64)); TextView hey = text(r, CallService.owner(this).isEmpty() ? "Hey there" : "Hey " + CallService.owner(this), 30, ink, big); hey.setLayoutParams(grow()); hey.setMaxLines(2); hey.setEllipsize(TextUtils.TruncateAt.END); ImageView g = icon(R.drawable.ic_tune, ink, card, 48, 12); g.setContentDescription("Settings"); ((LinearLayout.LayoutParams) g.getLayoutParams()).leftMargin = dp(10);
+        ImageView k = icon(dark ? R.drawable.ic_moon : R.drawable.ic_sun, ink, card, 48, 12); k.setContentDescription(dark ? "Dark theme. Tap for light" : "Light theme. Tap for dark"); themeIcon = k; r.addView(press(k, this::flipTheme));
+        r.addView(press(g, () -> go("settings"))); l.addView(r); updateCard(l);
 
         LinearLayout hero = card(l, back, 8); hero.setPadding(dp(22), dp(22), dp(22), dp(22));
         text(hero, any ? "Relax, I've got\nyour calls" : "You're on\nyour own", 34, on, big).setLineSpacing(0, 0.95f);
@@ -170,9 +197,9 @@ public class MainActivity extends Activity {
         int say = demo ? demoUpdate ? UpdateRule.OFFER : UpdateRule.NONE : Update.say(this); JSONObject o = demo ? null : Update.found(this); if (say == UpdateRule.NONE || o == null && !demo) return false;
         String news = demo ? "Made-up news for a screenshot." : o.optString("news"); LinearLayout c = card(l, FUN[1], 8), b = row(); text(c, say == UpdateRule.MUST ? "Please update Yap" : "Yap " + (demo ? "9.9" : o.optString("name")) + " is ready", 22, DARK, big);
         text(c, news.length() > 160 ? news.substring(0, 160) : news, 15, DARK, null).setPadding(0, dp(4), 0, 0); updating = text(c, "", 15, DARK, mid); updating.setPadding(0, dp(8), 0, 0); if (!demo && Update.busy) return true;
-        c.addView(b); pill(b, "Update", DARK, FUN[1], this::update).setLayoutParams(half(0)); if (say != UpdateRule.MUST) pill(b, "Later", 0x22111109, DARK, () -> { if (demo) return; Update.later(this); Update.state = ""; draw(false); }).setLayoutParams(half(10)); return true;
+        b.setBaselineAligned(false); c.addView(b, wide(12)); pill(b, "Update", DARK, FUN[1], this::update).setLayoutParams(half(0)); if (say != UpdateRule.MUST) pill(b, "Later", 0x22111109, DARK, () -> { if (demo) return; Update.later(this); Update.state = ""; draw(false); }).setLayoutParams(half(10)); return true;
     }
-    private LinearLayout.LayoutParams half(int left) { LinearLayout.LayoutParams p = grow(); p.leftMargin = dp(left); p.topMargin = dp(12); return p; }
+    private LinearLayout.LayoutParams half(int left) { LinearLayout.LayoutParams p = grow(); p.leftMargin = dp(left); return p; }
     private void update() {
         if (demo) return; if (getPackageManager().canRequestPackageInstalls()) { Update.install(this); return; }
         wantUpdate = true; toast("Allow Yap to install its updates, then come back"); startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", getPackageName(), null)));
@@ -342,6 +369,11 @@ public class MainActivity extends Activity {
         })); p.addView(r, wide(12)); return k;
     }
     // ---- settings page, in sections
+    /** Yap looks like the phone until this is tapped, and again once both match. Android remembers the choice. */
+    private void flipTheme() {
+        if (changing) return; UiModeManager m = getSystemService(UiModeManager.class); int want = dark ? UiModeManager.MODE_NIGHT_NO : UiModeManager.MODE_NIGHT_YES; recolour(themeIcon); m.setApplicationNightMode(m.getNightMode() == want ? UiModeManager.MODE_NIGHT_AUTO : want);
+    }
+    @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putString("page", page); b.putLong("call", openCall); b.putInt("at", scroller == null ? 0 : scroller.getScrollY()); b.putBoolean("demo", demo); }
     private void section(LinearLayout l, String title, String about) { LinearLayout h = column(); h.setPadding(dp(6), 0, dp(6), 0); TextView t = text(h, title, 23, ink, big); t.setAccessibilityHeading(true); if (about != null) text(h, about, 14, soft, null).setPadding(0, dp(2), 0, 0); l.addView(h, wide(34)); }
     private void named(LinearLayout c, int ic, int color, String title) { LinearLayout r = row(); r.addView(icon(ic, DARK, color, 36, 9)); text(r, title, 18, ink, mid).setPadding(dp(12), 0, 0, 0); c.addView(r); }
     private void rule(LinearLayout c) { View v = new View(this); v.setBackgroundColor(card2); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))); p.topMargin = dp(8); p.bottomMargin = dp(4); c.addView(v, p); }

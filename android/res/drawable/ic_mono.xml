@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+<!-- Yap's robot: sound bars for an antenna, and a call headset -->
+<group android:pivotX="54" android:pivotY="51.5" android:scaleX="0.88" android:scaleY="0.88" android:translateY="2.5">
+<path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M48,24.5h0a2,2 0,0 1,2 2v5.5a2,2 0,0 1,-2 2h-0a2,2 0,0 1,-2 -2v-5.5a2,2 0,0 1,2 -2zM54,20.5h0a2,2 0,0 1,2 2v9.5a2,2 0,0 1,-2 2h-0a2,2 0,0 1,-2 -2v-9.5a2,2 0,0 1,2 -2zM60,26h0a2,2 0,0 1,2 2v4a2,2 0,0 1,-2 2h-0a2,2 0,0 1,-2 -2v-4a2,2 0,0 1,2 -2z"/>
+<path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M27.5,47h0.0a4.5,4.5 0,0 1,4.5 4.5v9.0a4.5,4.5 0,0 1,-4.5 4.5h-0.0a4.5,4.5 0,0 1,-4.5 -4.5v-9.0a4.5,4.5 0,0 1,4.5 -4.5zM80.5,47h0.0a4.5,4.5 0,0 1,4.5 4.5v9.0a4.5,4.5 0,0 1,-4.5 4.5h-0.0a4.5,4.5 0,0 1,-4.5 -4.5v-9.0a4.5,4.5 0,0 1,4.5 -4.5z"/>
+<path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.6" android:strokeLineCap="round" android:pathData="M80.5,63v3c0,8 -6,13 -14,13h-6"/>
+<path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M54.1,79a4.4,3.6 0,1 1,8.8 0a4.4,3.6 0,1 1,-8.8 0z"/>
+<path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M45,36.5h18a17,17 0,0 1,17 17v3a17,17 0,0 1,-17 17h-18a17,17 0,0 1,-17 -17v-3a17,17 0,0 1,17 -17z M46.0,42.5h16.0a11.5,11.5 0,0 1,11.5 11.5v2.0a11.5,11.5 0,0 1,-11.5 11.5h-16.0a11.5,11.5 0,0 1,-11.5 -11.5v-2.0a11.5,11.5 0,0 1,11.5 -11.5z"/>
+<path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="M41.7,53a3.3,4.6 0,1 1,6.6 0a3.3,4.6 0,1 1,-6.6 0zM59.7,53a3.3,4.6 0,1 1,6.6 0a3.3,4.6 0,1 1,-6.6 0z"/>
+<path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:pathData="M50,58.5c1.6,3.2 6.4,3.2 8,0"/>
+</group></vector>

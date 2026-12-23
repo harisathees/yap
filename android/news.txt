@@ -1,1 +1,1 @@
-Yap can now update itself. Also a new default greeting and help with the Gemini key.
+A cute new robot icon, light and dark themes, and Yap can now update itself.

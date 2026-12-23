@@ -32,6 +32,7 @@
 - [x] 2.0: other phones. Fallback ways to hear (VOICE_DOWNLINK) and speak (uplink injection), auto-start and brand hints in the tour, Yap stops answering after call audio fails twice in a row. Fallbacks have never run: no other phone here
 - [x] 2.1: no name in the code as a fallback; name can be changed in Settings
 - [x] Repository set up as Yap: README, AGENTS.md, CLAUDE.md, `android/get-tools.sh`. The Bluetooth laptop version lives in its own repository
+- [x] 3.4: robot icon (app, notifications, themed icons, website), light/dark button beside Settings on the home screen (follows the phone until tapped), Update card buttons no longer cut off
 - [x] 3.3: checks the website for a newer version when opened, downloads and verifies it, and opens Android's Update question
 - [x] 3.2: the default AI greeting fits any owner and has no name in it; an owner called Hari keeps the old one. The ready-made busy message already worked this way
 - [x] 3.1: info button by the Gemini key in Settings, with steps, the link and the free limit
