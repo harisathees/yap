@@ -78,6 +78,10 @@ Android does not let normal apps hear or speak in a call, but its own developer 
 own Wireless debugging and starts a small helper, `CallAudio`, as the shell user. The helper listens only inside the
 phone and obeys only the app that started it. Wireless debugging is switched off again afterwards.
 
+Gemini Live does the listening, thinking and speaking in one step, so there is no Whisper or separate text-to-speech.
+
+**The full story is in [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md):** the voice part, the logic of a call, and every file.
+
 | Path | Purpose |
 |---|---|
 | `android/src/com/hari/receptionist/CallService.java` | Watches calls and decides who answers |

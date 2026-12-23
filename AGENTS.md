@@ -2,6 +2,8 @@
 
 Yap is an Android app that answers phone calls with an AI or a recorder. The app is in `android/`.
 
+Read [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md) before changing call handling, audio or setup, and keep it up to date.
+
 ## Commands
 
 ```bash
