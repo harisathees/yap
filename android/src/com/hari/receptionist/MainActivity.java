@@ -15,6 +15,7 @@ import android.text.*;
 import android.text.format.DateUtils;
 import android.view.*;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.inputmethod.*;
 import android.widget.*;
 import java.io.*;
 import java.text.SimpleDateFormat;
@@ -26,7 +27,7 @@ public class MainActivity extends Activity {
     static final int LIME = 0xFFD4FF3A, LILAC = 0xFFB9A5FF, DARK = 0xFF111109; static final int[] FUN = {0xFFFFB4D2, 0xFF8FE3FF, 0xFFFFC96B, 0xFFA8F0B4, 0xFFC9B8FF, 0xFFFF9E80};
     private final Handler h = new Handler(Looper.getMainLooper()); private final Map<String, String> names = new HashMap<>();
     private int bg, card, card2, ink, soft, link, warn, shown = -1; private boolean dark, demo; private Typeface big, mid;
-    private String page = "home", filter = "all", test = ""; private long openCall; private int most = 30;
+    private String page = "home", filter = "all", test = ""; private long openCall; private int most = 30, homeAt; private String query = ""; private boolean searching; private List<CallStore.Call> calls; private LinearLayout bar, rows; private EditText find; private LinearLayout chips; private int tall; private final Map<String, Bitmap> photos = new java.util.concurrent.ConcurrentHashMap<>(); private final Set<String> looked = java.util.concurrent.ConcurrentHashMap.newKeySet(); private final java.util.concurrent.ExecutorService loader = java.util.concurrent.Executors.newSingleThreadExecutor();
     private TextView status, result, clock; private WaveView wave, track; private View take; private LinearLayout checks; private String checked = ""; private MediaPlayer player; private ImageView play;
 
     // ---- building blocks
@@ -52,7 +53,10 @@ public class MainActivity extends Activity {
     }
     private void top(LinearLayout l, String title) { LinearLayout r = row(); r.setMinimumHeight(dp(60)); ImageView b = icon(R.drawable.ic_back, ink, card, 48, 12); b.setContentDescription("Back"); r.addView(press(b, this::onBackPressed)); if (title != null) text(r, title, 26, ink, big).setPadding(dp(14), 0, 0, 0); l.addView(r); }
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
-    private void go(String p) { page = p; draw(true); }
+    private void go(String p) {
+        boolean back = page.equals("call") && p.equals("home"); if (page.equals("home")) { homeAt = p.equals("call") && scroller != null ? scroller.getScrollY() : 0; if (!p.equals("call")) { searching = false; query = ""; } keyboard(false); }
+        page = p; draw(true); if (back && homeAt > 0 && scroller != null) { final ScrollView v = scroller; final int at = homeAt; v.post(() -> { room(); v.post(() -> v.scrollTo(0, at)); }); }  // back to the same place in the list
+    }
 
     // ---- state
     private SharedPreferences prefs() { return CallService.prefs(this); }
@@ -74,12 +78,14 @@ public class MainActivity extends Activity {
     }
     private Typeface font(int weight) { Typeface t = new Typeface.Builder(getAssets(), "fonts/bricolage.ttf").setFontVariationSettings("'wght' " + weight + ", 'opsz' 24").build(); return t == null ? Typeface.DEFAULT_BOLD : t; }
     @Override protected void onNewIntent(Intent i) { demo = i.getBooleanExtra("demo", false); if (demo) { demoPage(i); scroller = null; draw(false); final int down = i.getIntExtra("down", 0); if (down > 0 && scroller != null) { final ScrollView v = scroller; v.post(() -> v.scrollTo(0, dp(down))); } } else if (!page.equals("welcome") || prefs().getBoolean("welcomed", false)) go("home"); }
-    @Override public void onBackPressed() { if (page.equals("welcome") && step > 0) toStep(step - 1); else if (page.equals("about")) go("settings"); else if (page.equals("home") || page.equals("welcome") && !prefs().getBoolean("welcomed", false)) super.onBackPressed(); else go("home"); }
-    @Override protected void onResume() { super.onResume(); if (!CallService.running && (CallService.ai(this) || CallService.record(this))) CallService.sync(this); names.clear(); shown = -1; h.post(refresh); }
+    @Override public void onBackPressed() { if (page.equals("home") && searching) closeSearch(); else if (page.equals("welcome") && step > 0) toStep(step - 1); else if (page.equals("about")) go("settings"); else if (page.equals("home") || page.equals("welcome") && !prefs().getBoolean("welcomed", false)) super.onBackPressed(); else go("home"); }
+    @Override protected void onResume() { super.onResume(); if (!CallService.running && (CallService.ai(this) || CallService.record(this))) CallService.sync(this); names.clear(); looked.clear(); shown = -1; h.post(refresh); }
     @Override protected void onPause() { super.onPause(); if ((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) draw(false); h.removeCallbacks(refresh); stopPlaying(); busyStop(); busyLook(""); }
-    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { if (c == 3) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) toast("Allowed. Tap Record when you are ready"); return; } names.clear(); draw(false); }
+    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { if (c == 3) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) toast("Allowed. Tap Record when you are ready"); return; } names.clear(); looked.clear(); draw(false); }
+    @Override protected void onDestroy() { super.onDestroy(); loader.shutdownNow(); }
     private final Runnable refresh = new Runnable() { public void run() {
-        if (page.equals("home") && shown != CallStore.version || page.equals("welcome") && !tourState().equals(tourShown)) draw(false); else live();
+        if (page.equals("home") && searching && rows != null) { if (shown != CallStore.version) { shown = CallStore.version; if (!demo) calls = CallStore.all(MainActivity.this); fillCalls(); } }
+        else if (page.equals("home") && shown != CallStore.version || page.equals("welcome") && !tourState().equals(tourShown)) draw(false); else live();
         if (player != null && track != null) { track.played(player.getCurrentPosition() / (float) Math.max(1, player.getDuration())); clock.setText(time(player.getCurrentPosition() / 1000)); }
         h.postDelayed(this, player != null ? 100 : 700);
     } };
@@ -95,7 +101,7 @@ public class MainActivity extends Activity {
     private ScrollView scroller;
     private void draw(boolean slide) {
         final int at = slide || scroller == null ? 0 : scroller.getScrollY(); scroller = null;
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE); stopPlaying(); busyStop(); busyText = busyRec = busyPlay = busyBack = null; status = result = clock = null; wave = track = null; checks = null; checked = ""; shown = CallStore.version;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE); stopPlaying(); busyStop(); busyText = busyRec = busyPlay = busyBack = null; status = result = clock = null; wave = track = null; bar = rows = null; find = null; checks = null; checked = ""; shown = CallStore.version;
         if (page.equals("settings")) settings(slide); else if (page.equals("about")) about(slide); else if (page.equals("welcome")) welcome(slide); else if (page.equals("call")) detail(slide); else home(slide);
         live(); if (at > 0 && scroller != null) { final ScrollView v = scroller; v.post(() -> v.scrollTo(0, at)); }
     }
@@ -114,14 +120,49 @@ public class MainActivity extends Activity {
         tile(two, R.drawable.ic_spark, "AI answers", "After " + prefs().getInt("delay", 10) + " seconds", aiOn(), LIME, this::flipAi);
         tile(two, R.drawable.ic_mic, "Recorder", "When nobody answers", recOn(), LILAC, this::flipRec);
 
-        List<CallStore.Call> calls = demo ? sample() : CallStore.all(this); int fresh = 0; for (CallStore.Call x : calls) if (!x.seen) fresh++;
-        LinearLayout t = row(); text(t, "Calls", 26, ink, big).setLayoutParams(grow()); if (fresh > 0) { TextView n = text(t, fresh + " new", 13, DARK, mid); n.setBackground(round(LIME, 14)); n.setPadding(dp(12), dp(4), dp(12), dp(5)); } l.addView(t, wide(28));
-        if (!calls.isEmpty()) { LinearLayout f = row(); chip(f, "All", "all"); chip(f, "AI", "ai"); chip(f, "Recordings", "voicemail"); l.addView(f, wide(10)); }
-        if (!demo && !Contacts.allowed(this)) pill(l, "Show names from my contacts", card2, ink, this::askContacts);
-        int count = 0; for (CallStore.Call x : calls) if (filter.equals("all") || filter.equals(x.kind)) { if (count++ < most) callRow(l, x); }
-        if (count > most) pill(l, "Show older calls", card2, ink, () -> { most += 30; draw(false); });
-        if (count == 0) { LinearLayout e = card(l, card, 12); text(e, calls.isEmpty() ? "Nothing yet" : "Nothing here", 20, ink, big); text(e, calls.isEmpty() ? "Calls I take for you show up here." : "Try another filter.", 15, soft, null); }
+        calls = demo ? sample() : CallStore.all(this); if (calls.isEmpty()) { searching = false; query = ""; }
+        l.setClipToPadding(false); bar = column(); bar.setBackgroundColor(bg); bar.setPadding(dp(18), dp(8), dp(18), dp(10)); bar.setClickable(true); LinearLayout.LayoutParams b = wide(20); b.leftMargin = b.rightMargin = -dp(18); l.addView(bar, b); callsBar();
+        if (!demo && !Contacts.allowed(this)) pill(l, "Show names and photos from my contacts", card2, ink, this::askContacts);
+        rows = column(); l.addView(rows); fillCalls(); final ScrollView v = scroller; v.setOnScrollChangeListener((x, a, c, d, e) -> stick()); l.addOnLayoutChangeListener((x, a, c, d, e, f, m, n, o) -> stick()); v.post(this::room);
     }
+    /** Keeps the title, search and filters at the top once the page has scrolled past them. */
+    private void stick() { if (bar == null || scroller == null) return; int past = Math.max(0, scroller.getScrollY() - bar.getTop()); bar.setTranslationY(past); bar.setElevation(past > 0 ? dp(6) : 0); }
+    /** With few results the page would be too short to stay scrolled, and the bar would jump. */
+    private void room() {
+        if (bar == null || rows == null || scroller == null || scroller.getHeight() == 0) return; boolean stuck = searching || bar.getTranslationY() > 0; tall = Math.max(tall, scroller.getHeight());  // the height without the keyboard
+        rows.setMinimumHeight(stuck ? Math.max(0, tall - scroller.getPaddingTop() - scroller.getPaddingBottom() - bar.getHeight() - dp(48)) : 0);
+    }
+    private void callsBar() {
+        bar.removeAllViews(); LinearLayout t = row(); t.setMinimumHeight(dp(52)); bar.addView(t); int fresh = 0; for (CallStore.Call x : calls) if (!x.seen) fresh++;
+        if (searching) {
+            EditText e = find = new EditText(this); e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS); e.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING | EditorInfo.IME_FLAG_NO_EXTRACT_UI); e.setSingleLine(); e.setHint("Name, number or word"); e.setText(query); e.setSelection(query.length()); e.setTextSize(17); e.setTextColor(ink); e.setHintTextColor(soft); e.setBackground(round(card, 24)); e.setPadding(dp(18), 0, dp(18), 0); e.setMinHeight(dp(48));
+            e.addTextChangedListener(new TextWatcher() { public void beforeTextChanged(CharSequence x, int a, int b, int c) { } public void onTextChanged(CharSequence x, int a, int b, int c) { } public void afterTextChanged(Editable x) { query = x.toString(); most = 30; h.removeCallbacks(refill); h.postDelayed(refill, 120); } });
+            e.setOnEditorActionListener((x, a, k) -> { keyboard(false); return true; }); t.addView(e, grow()); ImageView c = icon(R.drawable.ic_close, ink, card, 48, 13); c.setContentDescription("Close search"); ((LinearLayout.LayoutParams) c.getLayoutParams()).leftMargin = dp(8); t.addView(press(c, this::closeSearch));
+        } else {
+            text(t, "Calls", 26, ink, big).setLayoutParams(grow()); if (fresh > 0) { TextView n = text(t, fresh + " new", 13, DARK, mid); n.setBackground(round(LIME, 14)); n.setPadding(dp(12), dp(4), dp(12), dp(5)); }
+            if (!calls.isEmpty()) { ImageView g = icon(R.drawable.ic_search, ink, card, 48, 12); g.setContentDescription("Search calls"); ((LinearLayout.LayoutParams) g.getLayoutParams()).leftMargin = dp(10); t.addView(press(g, this::openSearch)); }
+        }
+        if (!calls.isEmpty()) { chips = row(); bar.addView(chips, wide(8)); chipsRow(); }
+    }
+    private void chipsRow() { chips.removeAllViews(); chip(chips, "All", "all"); chip(chips, "AI", "ai"); chip(chips, "Recordings", "voicemail"); }
+    private final Runnable refill = () -> { if (rows != null && !isDestroyed()) fillCalls(); };
+    private void fillCalls() {
+        rows.removeAllViews(); int count = 0; for (CallStore.Call x : calls) if ((filter.equals("all") || filter.equals(x.kind)) && found(x)) { if (count++ < most) callRow(rows, x); }
+        if (count > most) pill(rows, "Show older calls", card2, ink, () -> { most += 30; fillCalls(); });
+        if (count == 0) { boolean none = calls.isEmpty(), q = !query.trim().isEmpty(); LinearLayout e = card(rows, card, 4); text(e, none ? "Nothing yet" : q ? "No matches" : "Nothing here", 20, ink, big); text(e, none ? "Calls I take for you show up here." : !q ? "Try another filter." : filter.equals("all") ? "Try a name, a number or a word from the chat." : "Try All, or another word.", 15, soft, null); }
+        room();
+    }
+    private boolean found(CallStore.Call x) {
+        if (query.trim().isEmpty()) return true; StringBuilder chat = new StringBuilder(); for (int i = 0; i < x.lines.length(); i++) chat.append(x.lines.optJSONArray(i).optString(1)).append('\n');
+        return Search.match(query, x.number, x.number.isEmpty() || x.kind.equals("old") ? title(x) : demo ? saved(x) : names.getOrDefault(x.number, ""), x.name, summary(x), chat.toString());
+    }
+    private void openSearch() {
+        searching = true; callsBar(); room(); find.requestFocus(); keyboard(true); h.postDelayed(() -> { if (bar != null && scroller != null) scroller.smoothScrollTo(0, bar.getTop()); }, 120);
+        Set<String> need = new HashSet<>(); for (CallStore.Call x : calls) if (!names.containsKey(x.number)) need.add(x.number); if (demo || need.isEmpty()) return;
+        new Thread(() -> { Map<String, String> got = new HashMap<>(); for (String n : need) got.put(n, Contacts.name(this, n)); h.post(() -> { names.putAll(got); if (!query.trim().isEmpty()) refill.run(); }); }, "names").start();  // rows look names up as they are shown; searching needs them all
+    }
+    private void closeSearch() { keyboard(false); searching = false; query = ""; most = 30; h.removeCallbacks(refill); callsBar(); fillCalls(); }
+    private void keyboard(boolean show) { InputMethodManager m = getSystemService(InputMethodManager.class); if (find == null) return; if (show) find.post(() -> m.showSoftInput(find, 0)); else m.hideSoftInputFromWindow(find.getWindowToken(), 0); }
     private void tile(LinearLayout p, int ic, String title, String about, boolean on, int color, Runnable r) {
         LinearLayout c = row(), t = column(); int fg = on ? DARK : ink; c.setBackground(tap(on ? color : card, 24)); c.setPadding(dp(12), dp(9), dp(16), dp(9)); c.setMinimumHeight(dp(60));
         c.addView(icon(ic, on ? color : ink, on ? DARK : card2, 40, 10)); t.setPadding(dp(12), 0, dp(8), 0); text(t, title, 17, fg, mid); text(t, about, 13, on ? 0xCC111109 : soft, null); c.addView(t, grow());
@@ -139,10 +180,22 @@ public class MainActivity extends Activity {
         if (prefs().getBoolean("agreed", false)) on.run();
         else new AlertDialog.Builder(this).setTitle("Let the AI answer every caller?").setMessage("Callers' voices are sent to Google Gemini. With a free key, Google may use the calls to improve its products, and staff may review them. A paid key avoids that.").setPositiveButton("Turn on", (d, w) -> on.run()).setNegativeButton("Cancel", null).show();
     }
-    private void chip(LinearLayout p, String s, String f) { boolean on = filter.equals(f); TextView t = text(p, s, 14, on ? bg : ink, mid); t.setGravity(Gravity.CENTER); t.setMinHeight(dp(44)); t.setPadding(dp(18), 0, dp(18), 0); t.setBackground(tap(on ? ink : card, 22)); t.setSelected(on); LinearLayout.LayoutParams x = new LinearLayout.LayoutParams(-2, -2); x.rightMargin = dp(8); t.setLayoutParams(x); press(t, () -> { filter = f; draw(false); }); }
+    private void chip(LinearLayout p, String s, String f) { boolean on = filter.equals(f); TextView t = text(p, s, 14, on ? bg : ink, mid); t.setGravity(Gravity.CENTER); t.setMinHeight(dp(44)); t.setPadding(dp(18), 0, dp(18), 0); t.setBackground(tap(on ? ink : card, 22)); t.setSelected(on); LinearLayout.LayoutParams x = new LinearLayout.LayoutParams(-2, -2); x.rightMargin = dp(8); t.setLayoutParams(x); press(t, () -> { filter = f; most = 30; chipsRow(); fillCalls(); }); }
     private TextView avatar(CallStore.Call x, int size) {
-        String s = saved(x); int c = s.isEmpty() ? 0 : s.codePointAt(0); TextView t = new TextView(this); t.setText(c != 0 && Character.isLetter(c) ? new String(Character.toChars(c)).toUpperCase() : "#"); t.setTextSize(size / 2.5f); t.setTypeface(big); t.setTextColor(DARK); t.setGravity(Gravity.CENTER);
-        t.setBackground(round(FUN[Math.floorMod(x.number.hashCode(), FUN.length)], size / 2f)); t.setLayoutParams(new LinearLayout.LayoutParams(dp(size), dp(size))); t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); return t;
+        TextView t = new TextView(this); t.setTextSize(size / 2.5f); t.setTypeface(big); t.setTextColor(DARK); t.setGravity(Gravity.CENTER); t.setLayoutParams(new LinearLayout.LayoutParams(dp(size), dp(size))); t.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        face(t, x, size, photos.get(x.number)); if (x.number.isEmpty() || looked.contains(x.number) || !demo && !Contacts.allowed(this)) return t;
+        loader.execute(() -> { 
+            if (!looked.contains(x.number)) { Bitmap p = demo ? samplePhoto(x) : Contacts.photo(this, x.number, dp(76)); if (p == null) photos.remove(x.number); else photos.put(x.number, p); looked.add(x.number); }  // once per person
+            h.post(() -> face(t, x, size, photos.get(x.number)));
+        }); return t;
+    }
+    /** The contact's photo, or the first letter on a colour. */
+    private void face(TextView t, CallStore.Call x, int size, Bitmap photo) {
+        if (photo != null) { t.setText(""); t.setBackground(new BitmapDrawable(getResources(), photo)); return; }
+        String s = saved(x); int c = s.isEmpty() ? 0 : s.codePointAt(0); t.setText(c != 0 && Character.isLetter(c) ? new String(Character.toChars(c)).toUpperCase() : "#"); t.setBackground(round(FUN[Math.floorMod(x.number.hashCode(), FUN.length)], size / 2f));
+    }
+    private Bitmap samplePhoto(CallStore.Call x) {  // a drawn face, for screenshots
+        if (!x.number.endsWith("2")) return null; Bitmap b = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888); Canvas c = new Canvas(b); Paint p = new Paint(Paint.ANTI_ALIAS_FLAG); c.drawColor(0xFF6A4FD0); p.setColor(0xFFFFC96B); c.drawCircle(150, 80, 38, p); c.drawOval(75, 128, 225, 280, p); return Contacts.circle(b, dp(76));
     }
     private void callRow(LinearLayout l, CallStore.Call x) {
         LinearLayout k = row(), m = column(), a = row(), b = row(); k.setBackground(tap(card, 26)); k.setPadding(dp(14), dp(14), dp(18), dp(14)); k.addView(avatar(x, 52)); m.setPadding(dp(14), 0, 0, 0); k.addView(m, grow());
@@ -332,7 +385,7 @@ public class MainActivity extends Activity {
     }
 
     // ---- welcome tour
-    private int step; private boolean demoWifi, demoPair; private String tourShown = "";
+    private int step; private boolean demoWifi, demoPair, many; private String tourShown = "";
     static final int LAST = 6; private static final String HELP = "https://yap-apk.netlify.app/#pairing";
     private void toStep(int n) { step = Math.max(0, Math.min(LAST, n)); if (!demo) prefs().edit().putInt("step", step).apply(); go("welcome"); if (step == 4 && !demo && !Starter.ready(this) && !wifi()) askWifi(); }
     private boolean wifi() { return demo ? demoWifi : Starter.wifi(this); }
@@ -393,7 +446,7 @@ public class MainActivity extends Activity {
             pill(foot, "Next", ink, bg, () -> { String v = cleanName(n); if (v.isEmpty()) { toast("Type your name first"); return; } if (!demo) prefs().edit().putString("name", v).apply(); next.run(); });
         }
         if (step == 2) {
-            point(l, "1", FUN[0], "Phone", "To know when it rings, and to answer and hang up.", has(PERMS[0]) && has(PERMS[2])); point(l, "2", FUN[1], "Call log", "To show you who called.", has(PERMS[1])); point(l, "3", FUN[2], "Notifications", "To tell you about new messages.", has(PERMS[3])); point(l, "4", FUN[3], "Contacts (optional)", "To show saved names. They never leave this phone.", Contacts.allowed(this));
+            point(l, "1", FUN[0], "Phone", "To know when it rings, and to answer and hang up.", has(PERMS[0]) && has(PERMS[2])); point(l, "2", FUN[1], "Call log", "To show you who called.", has(PERMS[1])); point(l, "3", FUN[2], "Notifications", "To tell you about new messages.", has(PERMS[3])); point(l, "4", FUN[3], "Contacts (optional)", "To show saved names and photos. They never leave this phone.", Contacts.allowed(this));
             if (granted()) pill(foot, "Next", ink, bg, next); else pill(foot, "Allow", ink, bg, this::ask);
         }
         if (step == 3) {
@@ -427,13 +480,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Made-up calls for checking the screens: adb shell am start -n com.hari.receptionist/.MainActivity --ez demo true [--ei step 0-6 [--ez wifi true --ez pair true] | --ei call 0-2 | --es page settings]
+    // Made-up calls for checking the screens: adb shell am start -n com.hari.receptionist/.MainActivity --ez demo true [--ei step 0-6 [--ez wifi true --ez pair true] | --ei call 0-2 | --es page settings | --ez many true | --es find WORD]
     private void demoPage(Intent i) {
-        page = i.hasExtra("step") ? "welcome" : i.hasExtra("call") ? "call" : "settings".equals(i.getStringExtra("page")) || "about".equals(i.getStringExtra("page")) ? i.getStringExtra("page") : "home"; step = i.getIntExtra("step", 0); demoWifi = i.getBooleanExtra("wifi", false); demoPair = i.getBooleanExtra("pair", false); openCall = sample().get(i.getIntExtra("call", 0)).time;
+        page = i.hasExtra("step") ? "welcome" : i.hasExtra("call") ? "call" : "settings".equals(i.getStringExtra("page")) || "about".equals(i.getStringExtra("page")) ? i.getStringExtra("page") : "home"; most = 30; many = i.getBooleanExtra("many", false); query = i.hasExtra("find") ? i.getStringExtra("find") : ""; searching = !query.isEmpty(); step = i.getIntExtra("step", 0); demoWifi = i.getBooleanExtra("wifi", false); demoPair = i.getBooleanExtra("pair", false); openCall = sample().get(i.getIntExtra("call", 0)).time;
     }
     private List<CallStore.Call> sample() {
         CallStore.Call a = new CallStore.Call(), b = new CallStore.Call(), c = new CallStore.Call(); long now = System.currentTimeMillis() / 3600000 * 3600000; a.time = now - 7200000; a.number = "+91 00000 00001"; a.name = "Kumar"; a.note = "Meeting tomorrow at 10 AM."; a.seconds = 42;
         a.say("ai", "வணக்கம்! நான் ஹரியின் AI உதவியாளர். உங்கள் செய்தியைச் சொல்லுங்கள்."); a.say("caller", "நான் குமார் பேசுறேன். நாளைக்கு காலை 10 மணிக்கு மீட்டிங் இருக்கு."); a.say("ai", "சரி குமார், ஹரியிடம் சொல்கிறேன்.");
-        b.time = now - 18000000; b.number = "+91 00000 00002"; b.kind = "voicemail"; b.recording = "none.wav"; b.seconds = 17; b.seen = true; c.time = now - 90000000; c.number = "+91 00000 00003"; c.note = "Courier is at the gate."; c.name = "Delivery"; c.seconds = 23; c.seen = true; return new ArrayList<>(Arrays.asList(a, b, c));
+        b.time = now - 18000000; b.number = "+91 00000 00002"; b.kind = "voicemail"; b.recording = "none.wav"; b.seconds = 17; b.seen = true; c.time = now - 90000000; c.number = "+91 00000 00003"; c.note = "Courier is at the gate."; c.name = "Delivery"; c.seconds = 23; c.seen = true; List<CallStore.Call> l = new ArrayList<>(Arrays.asList(a, b, c));
+        for (int i = 1; many && i < 14; i++) { CallStore.Call o = i % 3 == 0 ? a : i % 3 == 1 ? b : c, n = new CallStore.Call(); n.time = o.time - i * 86400000L; n.number = o.number; n.kind = o.kind; n.name = o.name; n.note = o.note; n.recording = o.recording; n.seconds = o.seconds; n.lines = o.lines; n.seen = true; l.add(n); } return l;
     }
 }

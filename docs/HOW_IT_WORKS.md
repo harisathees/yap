@@ -1,7 +1,7 @@
 # How Yap works
 
 This explains what happens on a call, how the voice part works, and the logic in the code. File names are in
-`android/src/com/hari/receptionist/`. Times and names match version 2.8. If you change them in the code, change them here.
+`android/src/com/hari/receptionist/`. Times and names match version 3.0. If you change them in the code, change them here.
 
 1. [The short version](#1-the-short-version)
 2. [Voice: hearing, thinking and speaking](#2-voice-hearing-thinking-and-speaking)
@@ -236,7 +236,7 @@ left out of backups and phone-to-phone copies.
 | `files/adb.key` | The app's private key for the helper and pairing |
 | `shared_prefs/settings.xml` | Settings and the Gemini key |
 
-Names from your contacts are looked up when a screen is shown. They are not saved with the call or sent anywhere. Calls
+Names and photos from your contacts are looked up when a screen is shown. They are not saved with the call or sent anywhere. Calls
 and recordings stay until you delete them or uninstall the app. Numbers, messages and keys are never written to the log.
 
 **What leaves the phone:** when the AI answers, the caller's sound and the instructions above go to Google. When you tap
@@ -258,5 +258,6 @@ and recordings stay until you delete them or uninstall the app. Numbers, message
 | `PairService.java`, `Pairing.java`, `Spake2.java` | Pair with a 6-digit code |
 | `MainActivity.java`, `WaveView.java` | The screens and the sound wave |
 | `ShareProvider.java` | Hands one recording to the app you share it with |
-| `Contacts.java` | Finds the saved name for a number |
+| `Search.java` | Decides whether a call matches the words typed in the home search |
+| `Contacts.java` | Finds the saved name and photo for a number |
 | `BootReceiver.java` | Starts Yap after a phone restart or an update |

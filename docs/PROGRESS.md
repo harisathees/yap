@@ -32,6 +32,8 @@
 - [x] 2.0: other phones. Fallback ways to hear (VOICE_DOWNLINK) and speak (uplink injection), auto-start and brand hints in the tour, Yap stops answering after call audio fails twice in a row. Fallbacks have never run: no other phone here
 - [x] 2.1: no name in the code as a fallback; name can be changed in Settings
 - [x] Repository set up as Yap: README, AGENTS.md, CLAUDE.md, `android/get-tools.sh`. The Bluetooth laptop version lives in its own repository
+- [x] 3.0: contact photos in the call list and on the call page (tried with a drawn sample picture; real contact photos not checked)
+- [x] 2.9: search on the home screen (names, numbers, notes, chat), and the Calls bar with search and filters stays at the top while scrolling
 - [x] 2.8: the pairing code can be typed in the app, in split screen (notification kept as a backup). Built from reading Android's source; not yet tried on a phone
 - [x] 2.7: "Know more" in the pairing step opens the pairing help on the website
 - [x] 2.6: the pairing step checks for Wi-Fi and opens Android's Wi-Fi panel if there is none; it also names the line to tap 7 times for each phone brand (brand names not checked on those phones)
