@@ -11,7 +11,7 @@ It needs no root, laptop, SIP provider, extra SIM or extra hardware.
 - **Recorder:** if the AI is off or fails, it says you are busy, beeps, records, and hangs up when the caller goes quiet.
 - **Two callers at once:** the second caller hears ringing. When Yap's first call ends, the recorder takes their message.
 - **You stay in charge:** answer the phone first and Yap stays out of it, or take over the call from the app.
-- **Your words:** change your name, the AI's greeting and the timing in Settings.
+- **Your words:** change your name, the AI's greeting and the timing in Settings, and record the busy message in your own voice.
 
 With the AI on, Yap answers **every** caller you don't pick up, including family. There is no list of people to skip yet.
 
@@ -98,7 +98,7 @@ Gemini Live does the listening, thinking and speaking in one step, so there is n
 - **What goes online:** when the AI answers, the call's sound goes to Google Gemini. With a free key, Google may use it
   to improve its products and staff may review it. The recorder sends nothing.
 - **What is saved:** calls and recordings stay in the app's private folder until you delete them. They are left out of
-  backups. They have no extra encryption beyond the phone's own.
+  backups, and leave the phone only if you share one. They have no extra encryption beyond the phone's own.
 - **Powerful access:** pairing gives the app the rights of Android's developer shell. Only install a build you trust, and
   never allow USB debugging for a computer you don't know.
 - **Callers are untrusted:** the AI is told to ignore their instructions about how it works, and never to take OTPs,
@@ -109,7 +109,7 @@ Gemini Live does the listening, thinking and speaking in one step, so there is n
 ## Known limits
 
 - The AI needs internet. Free Gemini keys allow only a limited number of calls a day.
-- The recorder's busy message is in Tamil only.
+- The ready-made busy message is in Tamil only. You can record your own in Settings.
 - Only one caller can be heard at a time, so a second caller may give up while waiting.
 - Some banking apps complain while Developer options is on.
 

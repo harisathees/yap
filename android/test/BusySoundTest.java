@@ -1,0 +1,16 @@
+package com.hari.receptionist;
+import java.io.*; import java.util.*; import javax.sound.sampled.*;
+/** Runs on the laptop: BusySoundTest speech.wav. The owner's recording is trimmed, made louder and gets a beep. */
+public class BusySoundTest {
+    static int bad; static void check(String n, boolean ok) { System.out.println((ok ? "PASS " : "FAIL ") + n); if (!ok) bad++; }
+    static int at(byte[] b, int i) { return (short) ((b[2 * i] & 255) | (b[2 * i + 1] << 8)); }
+    static byte[] make(short[] s, double gain, double before, double after) { Random r = new Random(1); int a = (int) (before * 24000), n = a + s.length + (int) (after * 24000); byte[] o = new byte[2 * n]; for (int i = 0; i < n; i++) { int v = (int) ((i >= a && i < a + s.length ? s[i - a] * gain : 0) + r.nextGaussian() * 8); o[2 * i] = (byte) v; o[2 * i + 1] = (byte) (v >> 8); } return o; }
+    static int peak(byte[] b, int from, int to) { int p = 0; for (int i = from; i < to; i++) p = Math.max(p, Math.abs(at(b, i))); return p; }
+    public static void main(String[] a) throws Exception {
+        AudioInputStream in = AudioSystem.getAudioInputStream(new File(a[0])); byte[] w = in.readAllBytes(); double k = in.getFormat().getSampleRate() / 24000; short[] s = new short[(int) (w.length / 2 / k)]; for (int i = 0; i < s.length; i++) s[i] = (short) at(w, (int) (i * k));
+        int top = 0; for (short v : s) top = Math.max(top, Math.abs(v)); byte[] x = BusySound.finish(make(s, 2500.0 / top, 3, 4)); check("speech is kept", x != null); int n = x.length / 2, beep = n - 12000;
+        check("silence is cut off (" + n / 24000.0 + " s)", n < s.length + 24000 * 1.5 && n > s.length * 0.7); check("quiet speech is made louder", peak(x, 0, beep) > 20000 && peak(x, 0, beep) < 24000); check("ends with a beep", peak(x, beep, n) > 11000 && peak(x, beep, n) < 11700 && peak(x, beep - 7000, beep) == 0);
+        check("silence is refused", BusySound.finish(make(new short[0], 1, 3, 3)) == null); check("a very short tap is refused", BusySound.finish(new byte[4000]) == null && BusySound.finish(new byte[0]) == null);
+        short[] click = new short[2400]; Arrays.fill(click, (short) 9000); check("a click is refused", BusySound.finish(make(click, 1, 2, 2)) == null); System.exit(bad);
+    }
+}

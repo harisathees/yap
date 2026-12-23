@@ -32,4 +32,9 @@
 - [x] 2.0: other phones. Fallback ways to hear (VOICE_DOWNLINK) and speak (uplink injection), auto-start and brand hints in the tour, Yap stops answering after call audio fails twice in a row. Fallbacks have never run: no other phone here
 - [x] 2.1: no name in the code as a fallback; name can be changed in Settings
 - [x] Repository set up as Yap: README, AGENTS.md, CLAUDE.md, `android/get-tools.sh`. The Bluetooth laptop version lives in its own repository
+- [x] 2.5: Settings split into sections with headings, and pages keep their scroll position when they redraw
+- [x] 2.4: longest call can be set (1 to 14 minutes), and the AI says goodbye 25 s before the limit (tested with the live AI, not on a real call)
+- [x] 2.3: pop-up notifications when Yap needs Wi-Fi and when it is ready. PASSED on the Realme with Wi-Fi switched off and on: both appeared, call audio back in 14 s (over 60 s before the retry fix). Start after a phone restart PASSED on the Realme (user restart 17:33, call audio up about 2 minutes later)
+- [x] 2.2: Share button on recordings (`ShareProvider.java`)
+- [x] 2.2: the owner can record the busy message in their own voice (microphone used only on that screen). Not yet tried with a real microphone or call
 - [ ] Not yet seen: these fixes in a real call, pairing on a real phone, the tour on a fresh install, any phone other than the Realme

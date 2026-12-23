@@ -43,7 +43,8 @@ class Starter {
         boolean was = setting(c, "adb_wifi_enabled") == 1;
         try {
             if (!was) Settings.Global.putInt(r, "adb_wifi_enabled", 1);
-            int port = port(c, "_adb-tls-connect._tcp", 20000, true);
+            int port = 0;  // just after Wi-Fi connects, Android turns the setting straight off again, so ask up to four times
+            for (int i = 0; i < 4 && port == 0; i++) { if (i > 0) Settings.Global.putInt(r, "adb_wifi_enabled", 1); port = port(c, "_adb-tls-connect._tcp", i < 3 ? 4000 : 10000, true); }
             if (port == 0) return setting(c, "adb_wifi_enabled") == 1 ? "The developer connection did not start" : "Allow wireless debugging on this Wi-Fi, then try again";
             try (Adb a = new Adb(port, key(c), 8000)) { launch(c, a); return ""; }
         } catch (Exception e) { Log.w("Receptionist", "start", e); return "Could not start (" + e.getClass().getSimpleName() + ")"; }

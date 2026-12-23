@@ -56,6 +56,7 @@ class Gemini extends WebSocketListener {
     }
 
     void greet() { send("text", "The call is connected. Greet the caller now."); }
+    void wrapUp() { send("text", "The time for this call is almost over. In one short sentence, say that you have to end the call now, that you will pass on the message, and goodbye. Then call end_call with what you know so far."); }
     void resume() { send("text", "The sound was cut off for a few seconds. Apologise briefly and ask the caller to repeat the last thing they said."); }
     void hear(byte[] b, int n) {
         try { send("audio", new JSONObject().put("mimeType", "audio/pcm;rate=16000").put("data", Base64.encodeToString(b, 0, n, Base64.NO_WRAP))); } catch (JSONException e) { }

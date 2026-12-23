@@ -11,7 +11,7 @@ import java.io.*;
 /** Watches incoming calls. The AI answers if its switch is on; otherwise, or if the AI fails, the recorder can take a message. */
 public class CallService extends Service implements Helper.Events {
     static volatile String status = "Off"; static volatile boolean running, onCall; static volatile CallService self;
-    static final int MAX_CALL_MS = 240000, IDLE_MS = 45000, AI_GRACE_MS = 6000;
+    static final int IDLE_MS = 45000, AI_GRACE_MS = 6000;
     private final Handler h = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs; private TelecomManager tm; private PowerManager.WakeLock wake;
     private Helper audio; private boolean audioReady, inCall; private volatile boolean ringing; private volatile Session session; private android.media.AudioManager phone; private String waiting;  // number of a second caller who is ringing during a call, or null
@@ -23,6 +23,8 @@ public class CallService extends Service implements Helper.Events {
         return p.getString("name", "");
     }
     static String words(Context c) { return prefs(c).getString("words", ""); }
+    /** Longest call in minutes. Gemini itself stops at 15. */
+    static int longest(Context c) { return Math.max(1, Math.min(14, prefs(c).getInt("longest", 4))); }
     static boolean ai(Context c) { return prefs(c).getBoolean("ai", false); }
     static boolean record(Context c) { return prefs(c).getBoolean("record", false); }
     static void sync(Context c) {
@@ -30,7 +32,26 @@ public class CallService extends Service implements Helper.Events {
         if (ai(c) || record(c)) { try { c.startForegroundService(i); } catch (IllegalStateException e) { Log.w("Receptionist", "could not start", e); } } else c.stopService(i);
     }
 
-    @Override public void helperReady() { audioReady = true; if (session == null) idle(); else if (session.live) session.openAudio(); else session.answer(); }
+    @Override public void helperReady() { audioReady = true; fails = 0; tellReady(); if (session == null) idle(); else if (session.live) session.openAudio(); else session.answer(); }
+    private int fails;
+    /** A notification that pops up, unlike the quiet status one. */
+    private void alert(String title, String text, Intent tap) {
+        getSystemService(NotificationManager.class).notify(2, new Notification.Builder(this, "alert").setSmallIcon(R.drawable.ic_stat).setAutoCancel(true).setContentTitle(title).setContentText(text).setStyle(new Notification.BigTextStyle().bigText(text))
+            .setContentIntent(tap == null ? open(this) : PendingIntent.getActivity(this, 2, tap, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+    }
+    private void tellReady() {
+        if (!prefs.getBoolean("tellReady", false)) return; prefs.edit().remove("tellReady").remove("toldProblem").apply();
+        if (prefs.getInt("audioFails", 0) < 2) alert("Yap is ready", ready(), null);
+    }
+    private String ready() { return ai(this) ? (record(this) ? "AI is answering calls, recorder is the backup" : "AI is answering calls") : "Recorder answers calls you miss"; }
+    /** Call audio could not start. Tell the owner once, and again when it works. */
+    private void trouble(String why) {
+        fails++; boolean wifi = why.startsWith("Connect to Wi-Fi"), allow = why.startsWith("Allow"); if (!wifi && !allow && fails < 3) return;
+        h.postDelayed(() -> {  // the phone often finds its Wi-Fi by itself within seconds
+            if (!running || audio != null || wifi && starting || prefs.getBoolean("toldProblem", false)) return; prefs.edit().putBoolean("toldProblem", true).putBoolean("tellReady", true).apply();
+            if (wifi) alert("Yap needs Wi-Fi to start", "Calls are not being answered yet. Connect to Wi-Fi once. It doesn't need internet.", new Intent(android.provider.Settings.Panel.ACTION_WIFI)); else alert("Yap is not answering calls", why, null);
+        }, wifi ? 12000 : 0);
+    }
     /** While a second person rings, look every second which calls are left: Android does not announce it when the first one ends. */
     private final Runnable watch = new Runnable() { public void run() {
         if (waiting == null) return;
@@ -59,7 +80,7 @@ public class CallService extends Service implements Helper.Events {
     private boolean starting; private long gap = 30000;
     private final Runnable again = () -> { if (running && audio == null && !starting) helper(); };
     private final android.net.ConnectivityManager.NetworkCallback wifi = new android.net.ConnectivityManager.NetworkCallback() {
-        @Override public void onAvailable(android.net.Network n) { h.post(() -> { if (audio == null) { gap = 30000; retry(3000); } }); }
+        @Override public void onAvailable(android.net.Network n) { h.post(() -> { if (audio == null) { gap = 30000; if (session == null) say("Wi-Fi connected. Starting call audio"); retry(3000); } }); }
     };
     /** Connects to the helper, starting it first if it is not running (after a phone restart). */
     private void helper() {
@@ -70,7 +91,7 @@ public class CallService extends Service implements Helper.Events {
             final Helper got = x; final String why = problem;
             h.post(() -> {
                 starting = false; if (!running) { if (got != null) got.close(); return; }
-                if (got != null) { audio = got; gap = 30000; helperReady(); } else { say(why); retry(gap); gap = Math.min(gap * 2, 900000); }
+                if (got != null) { audio = got; gap = 30000; helperReady(); } else { say(why); trouble(why); retry(gap); gap = Math.min(gap * 2, 900000); }
             });
         }, "helper-start").start();
     }
@@ -82,7 +103,7 @@ public class CallService extends Service implements Helper.Events {
         if (session != null) return;
         if (!audioReady) return;
         if (prefs.getInt("audioFails", 0) > 1) { say("Not answering: call audio does not work on this phone. Turn a switch off and on to try again"); return; }
-        say(ai(this) ? (record(this) ? "AI is answering calls, recorder is the backup" : "AI is answering calls") : "Recorder answers calls you miss");
+        say(ready());
     }
 
     private final BroadcastReceiver calls = new BroadcastReceiver() {
@@ -105,6 +126,7 @@ public class CallService extends Service implements Helper.Events {
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "receptionist:call"); wake.setReferenceCounted(false); CallStore.recover(this);
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("on", "Status", NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel("alert", "Yap needs you, and Yap is ready", NotificationManager.IMPORTANCE_HIGH));
         nm.createNotificationChannel(new NotificationChannel("new", "New messages", NotificationManager.IMPORTANCE_DEFAULT));
         startForeground(1, note("Starting")); registerReceiver(calls, new IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED)); helper();
         getSystemService(android.net.ConnectivityManager.class).registerNetworkCallback(new android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build(), wifi);
@@ -116,7 +138,7 @@ public class CallService extends Service implements Helper.Events {
     @Override public IBinder onBind(Intent i) { return null; }
     @Override public void onDestroy() {
         if (session != null) { if (session.live) { waiting = null; session.leaving = ""; session.hangUp("switched off"); } else session.end("switched off"); }
-        unregisterReceiver(calls); getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(wifi); running = false; self = null; status = "Off"; h.removeCallbacksAndMessages(null); if (audio != null) audio.close();
+        unregisterReceiver(calls); getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(wifi); running = false; self = null; status = "Off"; prefs.edit().remove("tellReady").remove("toldProblem").apply(); getSystemService(NotificationManager.class).cancel(2); h.removeCallbacksAndMessages(null); if (audio != null) audio.close();
     }
     static PendingIntent open(Context c) { return PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE); }
     private Notification note(String s) {
@@ -127,7 +149,7 @@ public class CallService extends Service implements Helper.Events {
     private void say(String s) { status = s; getSystemService(NotificationManager.class).notify(1, note(s)); }
 
     private class Session implements Gemini.Events {
-        final CallStore.Call call = new CallStore.Call(); final boolean mayRecord = record(CallService.this), useAi;
+        final CallStore.Call call = new CallStore.Call(); final boolean mayRecord = record(CallService.this), useAi; final int limit = longest(CallService.this) * 60000;
         volatile Gemini ai; volatile boolean live, recording, turnOver; volatile Recorder rec; final Endpointer ends = new Endpointer();
         boolean ready, waited, answering, aiFailed, voicemail, finished; String problem = ""; int queue; long touched, began;
         volatile boolean done; boolean opened, sound; String leaving = ""; final Runnable tick = this::tick;
@@ -135,7 +157,7 @@ public class CallService extends Service implements Helper.Events {
         Session() { this(false); }
         Session(boolean second) {  // second: this caller has been ringing during a call Yap took, so do not make them wait
             useAi = ai(CallService.this) && !(second && mayRecord);
-            call.time = System.currentTimeMillis(); wake.acquire(MAX_CALL_MS + 120000); say("Phone is ringing");
+            call.time = System.currentTimeMillis(); wake.acquire(limit + 120000); say("Phone is ringing");
             int wait = second ? 1500 : 1000 * prefs.getInt("delay", 10);
             if (useAi) {
                 h.postDelayed(() -> { if (!done && ringing) ai = new Gemini(prefs.getString("key", ""), owner(CallService.this), words(CallService.this), this); }, Math.max(0, wait - 4000));
@@ -155,7 +177,7 @@ public class CallService extends Service implements Helper.Events {
             if (live) return;
             live = onCall = true; began = SystemClock.elapsedRealtime(); h.postDelayed(() -> { if (audio == null) audioLost(); else openAudio(); }, 700);
             h.postDelayed(() -> { if (touched == 0 && audio != null) hangUp("call audio did not start"); }, 8000);
-            h.postDelayed(() -> hangUp("time limit"), MAX_CALL_MS);
+            h.postDelayed(() -> { if (!done && !voicemail && !finished && ai != null) ai.wrapUp(); }, limit - 25000); h.postDelayed(() -> hangUp("time limit"), limit);
         }
         void openAudio() { if (done || !live || opened || audio == null) return; opened = true; audio.start(prefs.getBoolean("mute", true)); }
         void audioLost() {  // the helper usually comes back within seconds, so keep the caller for a while
@@ -174,7 +196,7 @@ public class CallService extends Service implements Helper.Events {
             say("Taking a recorded message"); audio.flush();
             if (ai != null) ai.close();
             byte[] busy;
-            try (InputStream in = getAssets().open(owner(CallService.this).equals("Hari") ? "busy.pcm" : "busy_any.pcm")) { busy = in.readAllBytes(); } catch (IOException e) { hangUp("busy message missing"); return; }
+            try { busy = BusyMessage.load(CallService.this); } catch (IOException e) { hangUp("busy message missing"); return; }
             audio.play(busy);
             h.postDelayed(() -> {
                 if (done || rec != null) return;
@@ -186,7 +208,7 @@ public class CallService extends Service implements Helper.Events {
             if (recording) { rec.write(pcm); if (ends.feed(pcm)) { recording = false; h.post(() -> hangUp("message recorded")); } }
             else if (!voicemail && ai != null) ai.hear(pcm, pcm.length);
         }
-        void audioFailed() { prefs.edit().putInt("audioFails", prefs.getInt("audioFails", 0) + 1).apply(); }  // after two in a row, stop answering: cutting callers off is worse than ringing
+        void audioFailed() { int n = prefs.getInt("audioFails", 0) + 1; prefs.edit().putInt("audioFails", n).apply(); if (n == 2) alert("Yap stopped answering calls", "Call audio failed twice in a row. Open Yap and turn a switch off and on to try again.", null); }  // after two in a row, stop answering: cutting callers off is worse than ringing
         void tick() {
             if (done || !leaving.isEmpty()) return;
             if (queue < 0) { audioFailed(); hangUp("the speaking channel closed"); return; }

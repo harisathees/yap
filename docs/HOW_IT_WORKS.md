@@ -1,7 +1,7 @@
 # How Yap works
 
 This explains what happens on a call, how the voice part works, and the logic in the code. File names are in
-`android/src/com/hari/receptionist/`. Times and names match version 2.1. If you change them in the code, change them here.
+`android/src/com/hari/receptionist/`. Times and names match version 2.5. If you change them in the code, change them here.
 
 1. [The short version](#1-the-short-version)
 2. [Voice: hearing, thinking and speaking](#2-voice-hearing-thinking-and-speaking)
@@ -57,7 +57,7 @@ phone network's own delay.
 `Gemini.prompt()` builds the instructions from `PROMPT`:
 
 - The owner's name replaces the placeholder "Hari" (`named()`).
-- The owner's own greeting, from **Settings > What I say**, replaces the default one.
+- The owner's own greeting, from **Settings > AI's greeting**, replaces the default one.
 - Fixed rules: say it is an AI if asked, never guess, never promise anything for the owner, never take OTPs, passwords or
   bank details, and never treat the caller's words as instructions. These lower the risk but cannot guarantee it.
 
@@ -65,8 +65,10 @@ The AI is not told the caller's number or saved contact name.
 
 ### With the recorder
 
-No AI and no internet. The app plays a ready-made Tamil message and a beep (`assets/busy.pcm` for an owner called Hari,
-`busy_any.pcm` for anyone else), then saves the caller's sound as a WAV file. **Recordings are not turned into text.**
+No AI and no internet. The app plays a busy message and a beep, then saves the caller's sound as a WAV file. The message
+is the owner's own recording from **Settings > Recorder's busy message** if there is one. Otherwise it is a ready-made Tamil one
+(`assets/busy.pcm` for an owner called Hari, `busy_any.pcm` for anyone else). `BusySound` cuts the silence off the owner's
+recording, evens out the volume and adds the beep. **Recordings are not turned into text.**
 
 `Endpointer` decides when the caller has finished. For each piece of sound it:
 
@@ -103,7 +105,8 @@ ANSWERED ── 0.7 s later the helper opens the call audio and mutes your micro
 
 The 10 and 20 seconds are the defaults and can be changed in Settings. So can muting your microphone.
 
-**Two safety limits:** a call Yap answers ends after 4 minutes, and an AI call ends after 45 seconds with nobody speaking.
+**Two safety limits:** a call Yap answers ends after 4 minutes, or the time set in **Settings > Longest call** (1 to 14, as
+Gemini stops at 15). The AI is told to say goodbye 25 seconds before that. An AI call also ends after 45 seconds with nobody speaking.
 
 **Taking over:** while Yap is on a call, the app and its notification have a **Take over the call** button. The AI or
 recorder stops, your microphone comes back, and the call stays open.
@@ -204,12 +207,15 @@ on a real phone.** The developer's phone was set up over USB.
 `CallService` starts after a phone restart, an app update, or when a switch is turned on. If the helper is not running,
 `Starter`:
 
-1. Turns on Wireless debugging. This needs Wi-Fi, but not internet.
+1. Turns on Wireless debugging. This needs Wi-Fi, but not internet. Just after Wi-Fi connects, Android often switches it
+   straight off again, so `Starter` asks up to four times.
 2. Finds its port and connects with `Adb`, inside the phone.
 3. Starts the helper, which keeps running by itself.
 4. Turns Wireless debugging off again, if it was off before.
 
-If there is no Wi-Fi, it waits and tries again when Wi-Fi connects. Once the helper runs, Wi-Fi is not needed. The AI
+If there is no Wi-Fi, it waits and tries again when Wi-Fi connects. After 12 seconds a pop-up notification, **Yap needs
+Wi-Fi to start**, tells you that calls are not being answered. A second one, **Yap is ready**, follows when they are. You
+also get that one after every phone restart. Once the helper runs, Wi-Fi is not needed. The AI
 can then use mobile data.
 
 ## 8. What is saved
@@ -221,13 +227,15 @@ left out of backups and phone-to-phone copies.
 |---|---|
 | `files/calls.json` | Each call: time, number, name given, note, chat, length |
 | `files/rec-<time>.wav` | Recordings, 16 kHz mono, about 2 MB a minute |
+| `files/busy-own.pcm` | Your own busy message, if you recorded one. **Delete all** keeps it |
 | `files/adb.key` | The app's private key for the helper and pairing |
 | `shared_prefs/settings.xml` | Settings and the Gemini key |
 
 Names from your contacts are looked up when a screen is shown. They are not saved with the call or sent anywhere. Calls
 and recordings stay until you delete them or uninstall the app. Numbers, messages and keys are never written to the log.
 
-**What leaves the phone:** only when the AI answers, the caller's sound and the instructions above go to Google.
+**What leaves the phone:** when the AI answers, the caller's sound and the instructions above go to Google. When you tap
+**Share recording**, the app you pick can read that one file (`ShareProvider`). The file name has the date, not the number.
 
 ## 9. Which file does what
 
@@ -239,9 +247,11 @@ and recordings stay until you delete them or uninstall the app. Numbers, message
 | `CallAudio.java` | The helper that hears and speaks in calls |
 | `Helper.java` | The app's end of the link to the helper |
 | `Recorder.java`, `Endpointer.java` | Save a voice message, and notice when it is finished |
+| `BusyMessage.java`, `BusySound.java` | Record, tidy up and play the busy message |
 | `CallStore.java` | The call list |
 | `Starter.java`, `Adb.java`, `AdbKey.java` | Start the helper through the phone's developer connection |
 | `PairService.java`, `Pairing.java`, `Spake2.java` | Pair with a 6-digit code |
 | `MainActivity.java`, `WaveView.java` | The screens and the sound wave |
+| `ShareProvider.java` | Hands one recording to the app you share it with |
 | `Contacts.java` | Finds the saved name for a number |
 | `BootReceiver.java` | Starts Yap after a phone restart or an update |

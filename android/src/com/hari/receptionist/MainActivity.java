@@ -47,7 +47,7 @@ public class MainActivity extends Activity {
     }
     private TextView pill(ViewGroup p, String s, int back, int color, Runnable r) { TextView t = text(p, s, 15, color, mid); t.setGravity(Gravity.CENTER); t.setMinHeight(dp(52)); t.setPadding(dp(20), dp(8), dp(20), dp(8)); t.setBackground(tap(back, 26)); t.setLayoutParams(wide(12)); return press(t, r); }
     private LinearLayout screen(boolean slide) {
-        LinearLayout l = column(); l.setPadding(dp(18), dp(8), dp(18), dp(48)); ScrollView s = new ScrollView(this); s.setBackgroundColor(bg); s.setVerticalScrollBarEnabled(false); s.addView(l); s.setFitsSystemWindows(true); setContentView(s);
+        LinearLayout l = column(); l.setPadding(dp(18), dp(8), dp(18), dp(48)); ScrollView s = scroller = new ScrollView(this); s.setBackgroundColor(bg); s.setVerticalScrollBarEnabled(false); s.addView(l); s.setFitsSystemWindows(true); setContentView(s);
         if (slide) { l.setAlpha(0); l.setTranslationY(dp(18)); l.animate().alpha(1).translationY(0).setDuration(220); } return l;
     }
     private void top(LinearLayout l, String title) { LinearLayout r = row(); r.setMinimumHeight(dp(60)); ImageView b = icon(R.drawable.ic_back, ink, card, 48, 12); b.setContentDescription("Back"); r.addView(press(b, this::onBackPressed)); if (title != null) text(r, title, 26, ink, big).setPadding(dp(14), 0, 0, 0); l.addView(r); }
@@ -73,11 +73,11 @@ public class MainActivity extends Activity {
         draw(false);
     }
     private Typeface font(int weight) { Typeface t = new Typeface.Builder(getAssets(), "fonts/bricolage.ttf").setFontVariationSettings("'wght' " + weight + ", 'opsz' 24").build(); return t == null ? Typeface.DEFAULT_BOLD : t; }
-    @Override protected void onNewIntent(Intent i) { demo = i.getBooleanExtra("demo", false); if (demo) { demoPage(i); draw(false); } else if (!page.equals("welcome") || prefs().getBoolean("welcomed", false)) go("home"); }
+    @Override protected void onNewIntent(Intent i) { demo = i.getBooleanExtra("demo", false); if (demo) { demoPage(i); scroller = null; draw(false); final int down = i.getIntExtra("down", 0); if (down > 0 && scroller != null) { final ScrollView v = scroller; v.post(() -> v.scrollTo(0, dp(down))); } } else if (!page.equals("welcome") || prefs().getBoolean("welcomed", false)) go("home"); }
     @Override public void onBackPressed() { if (page.equals("welcome") && step > 0) toStep(step - 1); else if (page.equals("about")) go("settings"); else if (page.equals("home") || page.equals("welcome") && !prefs().getBoolean("welcomed", false)) super.onBackPressed(); else go("home"); }
     @Override protected void onResume() { super.onResume(); if (!CallService.running && (CallService.ai(this) || CallService.record(this))) CallService.sync(this); names.clear(); shown = -1; h.post(refresh); }
-    @Override protected void onPause() { super.onPause(); if ((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) draw(false); h.removeCallbacks(refresh); stopPlaying(); }
-    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { names.clear(); draw(false); }
+    @Override protected void onPause() { super.onPause(); if ((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) draw(false); h.removeCallbacks(refresh); stopPlaying(); busyStop(); busyLook(""); }
+    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { if (c == 3) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) toast("Allowed. Tap Record when you are ready"); return; } names.clear(); draw(false); }
     private final Runnable refresh = new Runnable() { public void run() {
         if (page.equals("home") && shown != CallStore.version || page.equals("welcome") && !tourState().equals(tourShown)) draw(false); else live();
         if (player != null && track != null) { track.played(player.getCurrentPosition() / (float) Math.max(1, player.getDuration())); clock.setText(time(player.getCurrentPosition() / 1000)); }
@@ -89,12 +89,15 @@ public class MainActivity extends Activity {
             status.setText(demo ? "AI is answering calls, recorder is the backup" : CallService.running ? CallService.status : "Calls ring as normal"); wave.mode(call ? WaveView.BUSY : any ? WaveView.CALM : WaveView.OFF); take.setVisibility(call ? View.VISIBLE : View.GONE);
         }
         if (checks != null) checklist();
+        if (taking != null) busyLook("");
         if (result != null) { result.setText(test); result.setVisibility(test.isEmpty() ? View.GONE : View.VISIBLE); }
     }
+    private ScrollView scroller;
     private void draw(boolean slide) {
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE); stopPlaying(); status = result = clock = null; wave = track = null; checks = null; checked = ""; shown = CallStore.version;
+        final int at = slide || scroller == null ? 0 : scroller.getScrollY(); scroller = null;
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE); stopPlaying(); busyStop(); busyText = busyRec = busyPlay = busyBack = null; status = result = clock = null; wave = track = null; checks = null; checked = ""; shown = CallStore.version;
         if (page.equals("settings")) settings(slide); else if (page.equals("about")) about(slide); else if (page.equals("welcome")) welcome(slide); else if (page.equals("call")) detail(slide); else home(slide);
-        live();
+        live(); if (at > 0 && scroller != null) { final ScrollView v = scroller; v.post(() -> v.scrollTo(0, at)); }
     }
 
     // ---- home
@@ -175,6 +178,7 @@ public class MainActivity extends Activity {
             final WaveView t = track; new Thread(() -> { float[] k = peaks(x, t.bars()); h.post(() -> t.peaks(k)); }).start();
         } else { LinearLayout c = card(l, LIME, 20); text(c, "The gist", 14, DARK, mid); TextView s = text(c, summary(x), 21, DARK, mid); s.setPadding(0, dp(4), 0, 0); s.setTextIsSelectable(true); }
 
+        if (!x.recording.isEmpty()) pill(l, "Share recording", card, ink, () -> { if (demo) return; if (getFileStreamPath(x.recording).isFile()) startActivity(ShareProvider.intent(this, x.recording)); else toast("This recording is gone"); });
         LinearLayout act = row(); boolean can = !x.number.isEmpty();
         if (can) { TextView c = pill(act, "Call back", ink, bg, () -> startActivity(new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", x.number, null)))); c.setLayoutParams(grow()); }
         TextView d = pill(act, "Delete", card, warn, () -> new AlertDialog.Builder(this).setMessage(x.recording.isEmpty() ? "Delete this call?" : "Delete this call and its recording?").setPositiveButton("Delete", (a, z) -> { if (!demo) CallStore.delete(this, x.time); go("home"); }).setNegativeButton("Cancel", null).show());
@@ -208,22 +212,47 @@ public class MainActivity extends Activity {
     private void stopPlaying() { if (player != null) { player.release(); player = null; } }
 
     // ---- settings
+    private void check(String what, String state, int back, int color) { LinearLayout r = row(); r.setMinimumHeight(dp(44)); text(r, what, 16, ink, null).setLayoutParams(grow()); TextView s = text(r, state, 13, color, mid); s.setBackground(round(back, 14)); s.setPadding(dp(12), dp(4), dp(12), dp(5)); checks.addView(r); }
     private void checklist() {
         boolean[] ok = {granted(), Starter.ready(this), battery(), Contacts.allowed(this), !prefs().getString("key", "").isEmpty()}; String now = Arrays.toString(ok); if (now.equals(checked)) return; checked = now; checks.removeAllViews();
-        String[] what = {"Phone permissions", "Connected to call audio", "Runs in the background", "Contact names", "Gemini key"}; boolean all = true;
-        for (int i = 0; i < ok.length; i++) { LinearLayout r = row(); r.setMinimumHeight(dp(44)); text(r, what[i], 16, ink, null).setLayoutParams(grow()); TextView s = text(r, ok[i] ? "Done" : "Missing", 13, ok[i] ? DARK : bg, mid); s.setBackground(round(ok[i] ? LIME : warn, 14)); s.setPadding(dp(12), dp(4), dp(12), dp(5)); checks.addView(r); all &= ok[i]; }
+        String[] what = {"Phone permissions", "Connected to call audio", "Runs in the background", "Contact names", "Gemini key"}; boolean all = true; for (boolean x : ok) all &= x;
+        for (int i = 0; i < ok.length; i++) if (!ok[i]) check(what[i], "Missing", warn, bg); if (all) check("Setup", "All done", LIME, DARK);
         if (!all) pill(checks, "Fix what is missing", ink, bg, this::fix);
     }
     private void fix() {
         if (!granted()) requestPermissions(PERMS, 1); else if (!Starter.ready(this)) { step = 4; go("welcome"); }
         else if (!battery()) startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.fromParts("package", getPackageName(), null)));
-        else if (!Contacts.allowed(this)) askContacts(); else toast("Paste your Gemini key below");
+        else if (!Contacts.allowed(this)) askContacts(); else toast("Paste your Gemini key in AI brain, below");
     }
-    private void slider(ViewGroup p, String title, String key, int low, int high, int normal) {
-        LinearLayout r = row(); text(r, title, 16, ink, null).setLayoutParams(grow()); TextView v = text(r, prefs().getInt(key, normal) + " s", 20, ink, big); p.addView(r, wide(14));
-        SeekBar s = new SeekBar(this); s.setMax(high - low); s.setProgress(prefs().getInt(key, normal) - low); s.setProgressTintList(ColorStateList.valueOf(link)); s.setThumbTintList(ColorStateList.valueOf(link)); s.setProgressBackgroundTintList(ColorStateList.valueOf(soft)); s.setMinimumHeight(dp(48)); s.setPadding(dp(12), dp(14), dp(12), dp(14)); s.setContentDescription(title + ", seconds"); p.addView(s, wide(0));
-        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() { public void onProgressChanged(SeekBar b, int n, boolean user) { v.setText(low + n + " s"); if (user && !demo) prefs().edit().putInt(key, low + n).apply(); } public void onStartTrackingTouch(SeekBar b) { } public void onStopTrackingTouch(SeekBar b) { } });
+    private void slider(ViewGroup p, String title, String key, int low, int high, int normal, String unit) {
+        LinearLayout r = row(); text(r, title, 16, ink, null).setLayoutParams(grow()); TextView v = text(r, prefs().getInt(key, normal) + unit, 20, ink, big); p.addView(r, wide(14));
+        SeekBar s = new SeekBar(this); s.setMax(high - low); s.setProgress(prefs().getInt(key, normal) - low); s.setProgressTintList(ColorStateList.valueOf(link)); s.setThumbTintList(ColorStateList.valueOf(link)); s.setProgressBackgroundTintList(ColorStateList.valueOf(soft)); s.setMinimumHeight(dp(48)); s.setPadding(dp(12), dp(14), dp(12), dp(14)); s.setContentDescription(title + (unit.equals(" s") ? ", seconds" : ", minutes")); p.addView(s, wide(0));
+        s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() { public void onProgressChanged(SeekBar b, int n, boolean user) { v.setText(low + n + unit); if (user && !demo) prefs().edit().putInt(key, low + n).apply(); } public void onStartTrackingTouch(SeekBar b) { } public void onStopTrackingTouch(SeekBar b) { } });
     }
+    // the recorder's busy message
+    private BusyMessage taking, trying; private TextView busyText, busyRec, busyPlay, busyBack;
+    private void busyCard(LinearLayout l) {
+        LinearLayout c = card(l, card, 10); named(c, R.drawable.ic_mic, LILAC, "Recorder's busy message"); text(c, "Played before the recorder starts. Say that you're busy, and that their message will be recorded. I add the beep.", 13.5f, soft, null).setPadding(0, dp(10), 0, 0);
+        busyText = text(c, "", 15.5f, ink, mid); busyText.setPadding(0, dp(12), 0, 0); LinearLayout r = row(); busyRec = pill(r, "", ink, bg, this::busyRecord); busyRec.setLayoutParams(grow()); busyPlay = pill(r, "", card2, ink, this::busyTry); LinearLayout.LayoutParams p = grow(); p.leftMargin = dp(10); busyPlay.setLayoutParams(p); c.addView(r, wide(12));
+        busyBack = pill(c, "Use Yap's voice", card2, ink, () -> new AlertDialog.Builder(this).setMessage("Delete your recording and use Yap's voice?").setPositiveButton("Delete", (d, w) -> { busyStop(); if (!demo) BusyMessage.useDefault(this); busyLook(""); }).setNegativeButton("Cancel", null).show()); busyLook("");
+    }
+    private void busyLook(String problem) {
+        if (busyText == null) return; boolean own = !demo && BusyMessage.own(this);
+        busyText.setText(taking != null ? "Recording " + time(taking.seconds()) + ". Up to " + BusyMessage.MAX_S + " seconds" : !problem.isEmpty() ? problem : own ? "Now playing to callers: your voice" : "Now playing to callers: Yap's voice, in Tamil");
+        busyRec.setText(taking != null ? "Stop" : own ? "Record again" : "Record"); busyPlay.setText(trying != null ? "Stop" : "Play"); busyPlay.setAlpha(taking != null ? 0.4f : 1); busyBack.setVisibility(own && taking == null ? View.VISIBLE : View.GONE);
+    }
+    private void busyStop() { if (taking != null) taking.cancel(); if (trying != null) trying.cancel(); taking = trying = null; }
+    private void busyRecord() {
+        if (taking != null) { taking.stop(); return; } if (demo) return;
+        if (CallService.onCall) { toast("Wait until the call is over"); return; }
+        if (!has(Manifest.permission.RECORD_AUDIO)) {
+            if (prefs().getBoolean("askedMic", false) && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) { toast("Tap Permissions and allow the microphone"); startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))); }
+            else { prefs().edit().putBoolean("askedMic", true).apply(); requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 3); } return;
+        }
+        busyStop(); final BusyMessage[] m = new BusyMessage[1]; m[0] = BusyMessage.record(this, problem -> { if (taking != m[0]) return; taking = null; busyLook(problem); if (problem.isEmpty()) toast("Saved. Tap Play to hear it"); }); taking = m[0]; busyLook("");
+    }
+    private void busyTry() { if (taking != null) return; if (trying != null) { busyStop(); busyLook(""); return; } if (CallService.onCall) { toast("Wait until the call is over"); return; } trying = BusyMessage.preview(this, () -> { trying = null; busyLook(""); }); busyLook(""); }
+
     private String savedKey() { return demo ? "made-up-key-for-screenshots" : prefs().getString("key", ""); }
     /** Shows the saved key as dots; the eye reveals it. While it is visible, screenshots and screen sharing are blocked. */
     private EditText keyField(ViewGroup p, int back) {
@@ -235,26 +264,46 @@ public class MainActivity extends Activity {
             k.setInputType(text | (open[0] ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD : InputType.TYPE_TEXT_VARIATION_PASSWORD)); k.setTypeface(Typeface.MONOSPACE); k.setSelection(Math.max(0, Math.min(at, k.length()))); e.setImageResource(open[0] ? R.drawable.ic_eye_off : R.drawable.ic_eye); e.setContentDescription(open[0] ? "Hide key" : "Show key");
         })); p.addView(r, wide(12)); return k;
     }
+    // ---- settings page, in sections
+    private void section(LinearLayout l, String title, String about) { LinearLayout h = column(); h.setPadding(dp(6), 0, dp(6), 0); TextView t = text(h, title, 23, ink, big); t.setAccessibilityHeading(true); if (about != null) text(h, about, 14, soft, null).setPadding(0, dp(2), 0, 0); l.addView(h, wide(34)); }
+    private void named(LinearLayout c, int ic, int color, String title) { LinearLayout r = row(); r.addView(icon(ic, DARK, color, 36, 9)); text(r, title, 18, ink, mid).setPadding(dp(12), 0, 0, 0); c.addView(r); }
+    private void rule(LinearLayout c) { View v = new View(this); v.setBackgroundColor(card2); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))); p.topMargin = dp(8); p.bottomMargin = dp(4); c.addView(v, p); }
+    private void thin(LinearLayout c) { View v = new View(this); v.setBackgroundColor(card2); c.addView(v, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)))); }
+    private void line(LinearLayout c, String title, int color, Runnable r) {
+        LinearLayout x = row(); x.setMinimumHeight(dp(56)); x.setPadding(dp(20), 0, dp(14), 0); x.setBackground(tap(card, 0)); text(x, title, 16, color, mid).setLayoutParams(grow()); ImageView a = icon(R.drawable.ic_back, soft, 0, 28, 5); a.setRotation(180); a.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); x.addView(a); x.setContentDescription(title);
+        x.setOnClickListener(v -> { v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); r.run(); }); c.addView(x, new LinearLayout.LayoutParams(-1, -2));
+    }
+    private void setupCard(LinearLayout l, int top) { LinearLayout c = card(l, card, top); c.setPadding(dp(20), dp(10), dp(20), dp(12)); checks = column(); c.addView(checks); }
     private void settings(boolean slide) {
-        LinearLayout l = screen(slide); top(l, "Settings");
-        LinearLayout c = card(l, card, 12); text(c, "Setup", 20, ink, big).setPadding(0, 0, 0, dp(6)); checks = column(); c.addView(checks);
-        LinearLayout t = card(l, card, 12); text(t, "Timing", 20, ink, big); slider(t, "AI answers after", "delay", 3, 25, 10); slider(t, "Recorder answers after, if the AI is off", "recordDelay", 5, 30, 20);
-        LinearLayout m = row(), mt = column(); text(mt, "Mute my mic", 16, ink, null); text(mt, "While the AI or recorder is on a call", 13.5f, soft, null); m.addView(mt, grow()); Switch s = new Switch(this); s.setChecked(prefs().getBoolean("mute", true)); s.setMinHeight(dp(48)); s.setContentDescription("Mute my mic"); int[][] st = {{android.R.attr.state_checked}, {}};
-        s.setThumbTintList(new ColorStateList(st, new int[]{link, soft})); s.setTrackTintList(new ColorStateList(st, new int[]{(link & 0xFFFFFF) | 0x66000000, (soft & 0xFFFFFF) | 0x44000000})); s.setOnCheckedChangeListener((v, on) -> { if (!demo) prefs().edit().putBoolean("mute", on).apply(); }); m.addView(s); t.addView(m, wide(10));
-        LinearLayout nc = card(l, card, 12); text(nc, "Your name", 20, ink, big); text(nc, "I tell callers I am your assistant.", 13.5f, soft, null).setPadding(0, dp(4), 0, 0);
+        LinearLayout l = screen(slide); top(l, "Settings"); boolean done = granted() && Starter.ready(this) && battery() && Contacts.allowed(this) && !prefs().getString("key", "").isEmpty();
+        if (!done) { section(l, "Finish setup", "Some things are still missing."); setupCard(l, 12); }
+
+        section(l, "You", "I tell callers I'm your assistant."); LinearLayout nc = card(l, card, 12); text(nc, "Your name", 16, ink, mid);
         EditText nm = new EditText(this); nm.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PERSON_NAME | InputType.TYPE_TEXT_FLAG_CAP_WORDS); nm.setSingleLine(); nm.setFilters(new InputFilter[]{new InputFilter.LengthFilter(30)}); nm.setText(CallService.owner(this)); nm.setHint("Your name"); nm.setTextSize(17); nm.setTextColor(ink); nm.setHintTextColor(soft); nm.setBackground(round(card2, 22)); nm.setPadding(dp(18), dp(14), dp(18), dp(14)); nm.setContentDescription("Your name"); nc.addView(nm, wide(12));
-        pill(nc, "Save name", ink, bg, () -> { String v = cleanName(nm); if (v.isEmpty()) { toast("Type your name first"); return; } if (demo) return; prefs().edit().putString("name", v).apply(); toast(CallService.words(this).isEmpty() ? "Saved" : "Saved. Check the name in What I say too"); draw(false); });
-        LinearLayout y = card(l, card, 12); text(y, "What I say", 20, ink, big); text(y, "The AI's first words to every caller. Write it in Tamil or English, and tell people they are talking to an AI.", 13.5f, soft, null).setPadding(0, dp(4), 0, 0); String normal = Gemini.greeting(CallService.owner(this)), mine = demo ? "" : CallService.words(this);
+        pill(nc, "Save name", ink, bg, () -> { String v = cleanName(nm); if (v.isEmpty()) { toast("Type your name first"); return; } if (demo) return; prefs().edit().putString("name", v).apply(); toast(CallService.words(this).isEmpty() ? "Saved" : "Saved. Check the name in AI's greeting too"); draw(false); });
+
+        section(l, "Answering", "When I pick up, and for how long."); LinearLayout t = card(l, card, 12); t.setPadding(dp(20), dp(8), dp(20), dp(14));
+        slider(t, "AI answers after", "delay", 3, 25, 10, " s"); rule(t); slider(t, "Recorder answers after", "recordDelay", 5, 30, 20, " s"); text(t, "Only when the AI is off.", 13.5f, soft, null); rule(t);
+        slider(t, "Longest call", "longest", 1, 14, 4, " min"); text(t, "The AI says goodbye when time is nearly up.", 13.5f, soft, null); rule(t);
+        LinearLayout m = row(), mt = column(); text(mt, "Mute my mic", 16, ink, null); text(mt, "While I'm on a call", 13.5f, soft, null); m.addView(mt, grow()); Switch s = new Switch(this); s.setChecked(prefs().getBoolean("mute", true)); s.setMinHeight(dp(48)); s.setContentDescription("Mute my mic"); int[][] st = {{android.R.attr.state_checked}, {}};
+        s.setThumbTintList(new ColorStateList(st, new int[]{link, soft})); s.setTrackTintList(new ColorStateList(st, new int[]{(link & 0xFFFFFF) | 0x66000000, (soft & 0xFFFFFF) | 0x44000000})); s.setOnCheckedChangeListener((v, on) -> { if (!demo) prefs().edit().putBoolean("mute", on).apply(); }); m.addView(s); t.addView(m, wide(4));
+
+        section(l, "What callers hear", null); LinearLayout y = card(l, card, 12); named(y, R.drawable.ic_spark, LIME, "AI's greeting"); text(y, "My first words to every caller, in Tamil or English. Tell people they are talking to an AI.", 13.5f, soft, null).setPadding(0, dp(10), 0, 0); String normal = Gemini.greeting(CallService.owner(this)), mine = demo ? "" : CallService.words(this);
         EditText words = new EditText(this); words.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); words.setFilters(new InputFilter[]{new InputFilter.LengthFilter(400)}); words.setText(mine.isEmpty() ? normal : mine); words.setTextSize(16); words.setTextColor(ink); words.setGravity(Gravity.TOP); words.setBackground(round(card2, 22)); words.setPadding(dp(18), dp(14), dp(18), dp(14)); words.setContentDescription("Greeting"); y.addView(words, wide(12));
         LinearLayout yb = row(); pill(yb, "Save words", ink, bg, () -> { String v = words.getText().toString().trim().replaceAll("\\s+", " "); if (v.isEmpty()) { toast("Write something first"); return; } if (demo) return; SharedPreferences.Editor d = prefs().edit(); if (v.equals(normal)) d.remove("words"); else d.putString("words", v); d.apply(); toast("Saved. I'll say this from the next call"); }).setLayoutParams(grow());
         TextView un = pill(yb, "Use default", card2, ink, () -> { words.setText(normal); if (!demo) prefs().edit().remove("words").apply(); toast("Back to the default"); }); LinearLayout.LayoutParams up = grow(); up.leftMargin = dp(10); un.setLayoutParams(up); y.addView(yb, wide(12));
-        LinearLayout g = card(l, card, 12); text(g, "Gemini", 20, ink, big); EditText k = keyField(g, card2);
+        busyCard(l);
+        
+        section(l, "AI brain", "I use Google Gemini to talk. A free key gives about 20 calls a day."); LinearLayout g = card(l, card, 12); text(g, "Gemini key", 16, ink, mid); EditText k = keyField(g, card2);
         LinearLayout b = row(); TextView save = pill(b, "Save key", ink, bg, () -> { String v = k.getText().toString().trim(); if (v.isEmpty()) { toast("Paste a key first"); return; } if (demo) return; prefs().edit().putString("key", v).apply(); toast("Saved"); draw(false); }); save.setLayoutParams(grow()); TextView tst = pill(b, "Test it", card2, ink, this::testGemini); LinearLayout.LayoutParams p = grow(); p.leftMargin = dp(10); tst.setLayoutParams(p); g.addView(b, wide(12));
         result = text(g, "", 14.5f, soft, null); result.setPadding(0, dp(12), 0, 0);
-        LinearLayout z = card(l, card, 12); text(z, "Last call", 20, ink, big); String last = prefs().getString("last", "none yet"); text(z, last.substring(0, 1).toUpperCase() + last.substring(1), 15, soft, null).setPadding(0, dp(4), 0, 0);
-        pill(l, "See the welcome tour", card, ink, () -> { step = 0; go("welcome"); });
-        pill(l, "Delete all calls and recordings", card, warn, () -> new AlertDialog.Builder(this).setMessage("Delete all calls and recordings? This cannot be undone.").setPositiveButton("Delete all", (a, w) -> { if (demo) return; CallStore.delete(this, 0); toast("Deleted"); }).setNegativeButton("Cancel", null).show());
-        pill(l, "App info", card, ink, () -> go("about"));
+
+        section(l, "Status", null); if (done) setupCard(l, 12); LinearLayout z = card(l, card, 10); String last = prefs().getString("last", "none yet"); text(z, "Last call", 16, ink, mid); text(z, last.substring(0, 1).toUpperCase() + last.substring(1), 14.5f, soft, null).setPadding(0, dp(3), 0, 0);
+
+        section(l, "More", null); LinearLayout o = column(); o.setBackground(round(card, 28)); o.setClipToOutline(true); l.addView(o, wide(12));
+        line(o, "Welcome tour", ink, () -> { step = 0; go("welcome"); }); thin(o);
+        line(o, "Delete all calls and recordings", warn, () -> new AlertDialog.Builder(this).setMessage("Delete all calls and recordings? This cannot be undone.").setPositiveButton("Delete all", (a, w) -> { if (demo) return; CallStore.delete(this, 0); toast("Deleted"); }).setNegativeButton("Cancel", null).show()); thin(o);
+        line(o, "App info", ink, () -> go("about"));
     }
     private String version() { try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (PackageManager.NameNotFoundException e) { return ""; } }
     private void about(boolean slide) {
@@ -267,7 +316,7 @@ public class MainActivity extends Activity {
         point(l, "4", FUN[3], "You get the gist", "The number, the chat and any recording show up on the home screen.", null);
         point(l, "5", FUN[4], "Two callers at once", "The second one hears ringing. When the first call ends, I take a recording from them, or the AI answers if the recorder is off.", null);
         l.addView(heading("Your privacy"), wide(26)); LinearLayout y = card(l, card, 10);
-        text(y, "Calls and recordings are saved only on this phone, until you delete them. Uninstalling Yap deletes them too.", 15.5f, ink, null);
+        text(y, "Calls and recordings are saved only on this phone, until you delete them. Uninstalling Yap deletes them too. If you share a recording, the app you pick gets a copy.", 15.5f, ink, null);
         text(y, "When the AI answers, the call's sound goes to Google Gemini. With a free key, Google may use it, and staff may review it. The recorder sends nothing.", 15.5f, ink, null).setPadding(0, dp(12), 0, 0);
         l.addView(heading("Good to know"), wide(26)); LinearLayout g = card(l, card, 10);
         text(g, "The AI needs internet. The recorder doesn't.", 15.5f, ink, null);
