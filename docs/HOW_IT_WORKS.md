@@ -190,7 +190,7 @@ sends a newer `VERSION` and the helper replaces itself with the new code. Betwee
 
 ### Pairing, once
 
-**Know more** in the tour opens the help at https://yap-apk.netlify.app/#pairing (the website, repository `yap-static`).
+**Know more** in the tour opens the help at https://letyap.netlify.app/#pairing (the website, repository `yap-static`).
 
 `PairService` and `Pairing` do what `adb pair` does, but on the phone itself:
 
@@ -245,7 +245,7 @@ and recordings stay until you delete them or uninstall the app. Numbers, message
 
 ### Updates
 
-Each time the app is opened, `Update` reads `version.json` from https://yap-apk.netlify.app. If its version code is higher,
+Each time the app is opened, `Update` reads `version.json` from https://letyap.netlify.app. If its version code is higher,
 the home screen shows a card. **Later** hides it for a day. **Update** downloads the APK, checks the size, SHA-256, package
 name and version, and opens Android's own Update question. Android refuses an APK signed with another key. Yap never updates
 during a call. `oldest` in `version.json` makes older versions show **Please update** without **Later**; they still answer calls.

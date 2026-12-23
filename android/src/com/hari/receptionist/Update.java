@@ -13,7 +13,7 @@ import org.json.*;
 
 /** Asks the website for a newer version and hands it to Android to install. Android only accepts one signed with the same key. */
 class Update {
-    static final String SITE = "https://yap-apk.netlify.app/", DONE = "com.hari.receptionist.INSTALLED";
+    static final String SITE = "https://letyap.netlify.app/", DONE = "com.hari.receptionist.INSTALLED";
     static volatile String state = ""; static volatile int stamp; static volatile boolean busy; private static volatile boolean checking; private static volatile long checked = -60000; private static BroadcastReceiver answers;
 
     static int mine(Context c) { try { return (int) c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode(); } catch (PackageManager.NameNotFoundException e) { return Integer.MAX_VALUE; } }

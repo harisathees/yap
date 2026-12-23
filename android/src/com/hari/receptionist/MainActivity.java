@@ -444,7 +444,7 @@ public class MainActivity extends Activity {
 
     // ---- welcome tour
     private int step; private boolean demoWifi, demoPair, many; private String tourShown = "";
-    static final int LAST = 6; private static final String HELP = "https://yap-apk.netlify.app/#pairing", KEYS = "https://aistudio.google.com/apikey";
+    static final int LAST = 6; private static final String HELP = "https://letyap.netlify.app/#pairing", KEYS = "https://aistudio.google.com/apikey";
     private void toStep(int n) { step = Math.max(0, Math.min(LAST, n)); if (!demo) prefs().edit().putInt("step", step).apply(); go("welcome"); if (step == 4 && !demo && !Starter.ready(this) && !wifi()) askWifi(); }
     private boolean wifi() { return demo ? demoWifi : Starter.wifi(this); }
     private static String buildName() {  // what each maker calls the line to tap
