@@ -1,224 +1,122 @@
-# AI Call Assistant
+# Yap
 
-A personal phone receptionist that runs on a Linux laptop. When your Android phone is connected over Bluetooth, it
-answers incoming calls, talks to the caller in Tamil, takes a message, and saves a short note for you.
+**It yaps so you don't have to.** Yap is an Android app that answers your phone calls when you can't. An AI talks to the
+caller in Tamil or English, takes a message, and shows you the number, a short note and the whole chat.
 
-It uses no SIP provider, extra SIM, extra hardware or phone rooting. The laptop acts as an ordinary Bluetooth
-hands-free device.
+It needs no root, laptop, SIP provider, extra SIM or extra hardware.
 
-## Quick start
+## What it does
+
+- **AI answers:** picks up after a delay you choose, chats with the caller, takes the message and hangs up.
+- **Recorder:** if the AI is off or fails, it says you are busy, beeps, records, and hangs up when the caller goes quiet.
+- **Two callers at once:** the second caller hears ringing. When Yap's first call ends, the recorder takes their message.
+- **You stay in charge:** answer the phone first and Yap stays out of it, or take over the call from the app.
+- **Your words:** change your name, the AI's greeting and the timing in Settings.
+
+With the AI on, Yap answers **every** caller you don't pick up, including family. There is no list of people to skip yet.
+
+## Will it work on my phone?
+
+You need **Android 13 or newer** with an ARM processor (almost every phone).
+
+Yap has only been used on real calls on one phone, a **realme 9 5G (Android 13)**. Phone makers handle call audio
+differently. The app has fallbacks for other phones, but they are untested, and some phones may block it completely. If
+call audio fails on two calls in a row, Yap stops answering so it doesn't cut people off. Please open an issue to say
+how it went on your phone.
+
+## Set it up
+
+1. Build the app (see below), copy `.android-tools/out/receptionist.apk` to your phone and open it. Android will warn
+   you that it is not from the Play Store.
+2. Follow the welcome tour. It asks for your name and explains each permission.
+3. For **Connect call audio**, stay on Wi-Fi, turn on Developer options and Wireless debugging, then type the 6-digit
+   code into Yap's notification. You do this once. This step has not been tried on a real phone yet.
+4. Paste a [Gemini API key](https://aistudio.google.com/apikey), or skip it and use only the recorder.
+5. Turn on the AI, the recorder or both, then **call yourself from another phone** to check it.
+
+After restarting the phone, connect to Wi-Fi once so Yap can start. Keep USB debugging on.
+
+## Build it
+
+You need Linux on x86-64, about 500 MB of free space, and Java 21. There is no Gradle.
 
 ```bash
-./ai on          # answer calls whenever the phone is connected (also after a restart)
-./ai off         # stop answering calls
-./ai status      # is it running, and with which settings
-./ai messages    # read the notes it took
-./ai log         # follow the service log (Ctrl+C to leave)
-./ai voice A     # change the Tamil voice: A, 1-5 or old
-./ai delay 15    # seconds of ringing before the AI answers
+sudo apt install openjdk-21-jdk-headless curl unzip python3     # Debian or Ubuntu
+git clone https://github.com/harisathees/yap.git && cd yap
+android/get-tools.sh      # downloads the build tools into .android-tools/ and checks them
+android/build.sh          # makes .android-tools/out/receptionist.apk
 ```
 
-**While it is on, it answers every caller**, including family and unknown numbers. Answer the phone yourself before the
-delay runs out and the AI stays out of the call. There is no VIP list or working-hours rule yet.
+`get-tools.sh` downloads Android SDK parts, so you accept the
+[Android SDK licence](https://developer.android.com/studio/terms) by running it.
 
-`./ai on`, `voice` and `delay` restart the service. If the AI is on a call, that call is ended and its note saved first.
+The first build creates your own signing key, `.android-tools/sign.keystore`. **Keep a private copy of it.** Android only
+installs an update over the old app if it is signed with the same key. Its password is in `build.sh`, so never share the
+file.
 
-## What happens on a call
+To install over USB: `adb install -r .android-tools/out/receptionist.apk`
 
-1. The phone connects. The service loads the speech models and Codex, which takes a few seconds.
-2. A call rings for `ANSWER_AFTER` seconds (8 by default), then the AI answers.
-3. It says it is Hari's AI assistant, that Hari is busy, and that an AI service is used to take notes.
-4. It listens, confirms the message, and answers simple general questions. It does not guess about Hari.
-5. It says goodbye and hangs up. Calls are limited to about 4 minutes, and long silences end the call.
-6. A note is added to `data/messages.md` and a desktop notification appears, without the note's content.
+## Test it
 
-If the first thing the caller says is a short refusal such as "வேண்டாம்", the AI hangs up and sends nothing online.
+```bash
+android/test.sh speech.wav      # the app's own logic. Any 16 kHz mono recording of someone speaking. Needs adb
+```
+
+`tests/gemini_live.py` plays recorded callers to the real AI, using the app's own instructions. It needs Python with
+`numpy` and `websockets`, and your key in `config/gemini.key`, which Git ignores. It counts towards your Gemini limit.
+
+To see the screens with made-up calls:
+`adb shell am start -n com.hari.receptionist/.MainActivity --ez demo true`
 
 ## How it works
 
 ```
-Phone ──Bluetooth HFP──> PipeWire ──> caller audio ──> end-of-speech detector ──> speech-to-text (local)
-                            ^                                                          │ text only
-                            │                                                          v
-                       AI's voice <── text-to-speech (local) <── sentences <── Codex (online, sandboxed)
+caller <── phone line ──> CallAudio (shell user) <── 127.0.0.1, signed login ──> Yap app <── TLS ──> Gemini Live
 ```
 
-| Part | What is used |
-|---|---|
-| Call control | PipeWire's `org.pipewire.Telephony` D-Bus service |
-| Tamil speech-to-text | AI4Bharat IndicConformer, int8 ONNX |
-| English speech-to-text | Faster Whisper `base`, int8 |
-| Replies | Codex CLI `app-server`, model `gpt-6.2-sol`, low reasoning effort |
-| Tamil voice | `A`: indic-tiny-tts. `1`-`5`, `old`: Piper `ta_IN-google-medium` |
-| English voice | Piper `en_US-lessac-medium` |
+Android does not let normal apps hear or speak in a call, but its own developer shell can. Yap connects to the phone's
+own Wireless debugging and starts a small helper, `CallAudio`, as the shell user. The helper listens only inside the
+phone and obeys only the app that started it. Wireless debugging is switched off again afterwards.
 
 | Path | Purpose |
 |---|---|
-| `ai` | The on/off switch and settings command |
-| `receptionist/daemon.py` | Waits for the phone; starts and stops the receptionist |
-| `receptionist/live.py` | Call handling, audio routing, conversation, notes |
-| `receptionist/brain.py` | Codex connection, sandbox and instructions |
-| `receptionist/speech.py` | Voices, speech recognition, end-of-speech detection |
-| `poc/hfp_probe.py` | Bluetooth call test tool, also used by the receptionist |
-| `config/` | Settings, facts for callers, service template |
-| `docs/PROGRESS.md` | Build log, measurements and open items |
-
-## Settings
-
-`config/receptionist.env` (run `./ai on` after editing it by hand):
-
-| Setting | Default | Meaning |
-|---|---|---|
-| `VOICE` | `A` | Tamil voice |
-| `ANSWER_AFTER` | `8` | Seconds of ringing before the AI answers |
-| `CALL_LANG` | `ta` | `ta` for Tamil or `en` for English. One language at a time |
-
-`config/about_hari.txt` lists facts the AI may tell **any** caller, one per line. Lines starting with `#` are ignored.
-Only write what a stranger may hear. Changes apply the next time the receptionist starts.
-
-The greeting and other fixed lines are in `LINES` in `receptionist/live.py`. The AI's instructions are in `PROMPT` in
-`receptionist/brain.py`.
-
-## Installation
-
-There is no install script yet. These are the manual steps.
-
-You need Debian (or similar) with PipeWire and WirePlumber, BlueZ, a Bluetooth adapter, about 2 GB of free disk, and the
-[Codex CLI](https://developers.openai.com/codex) signed in (`codex login`).
-
-```bash
-sudo apt install python3-venv python3-gi bubblewrap libspa-0.2-bluetooth pipewire-bin libnotify-bin ffmpeg
-
-cd ~/ai-call-assistant
-python3 -m venv .venv
-.venv/bin/pip install --only-binary=:all: -r requirements.lock
-```
-
-Download the models into `models/`:
-
-```bash
-# Tamil speech-to-text
-.venv/bin/hf download OpenVoiceOS/ai4bharat-indicconformer-ta-onnx config.json vocab.txt model.int8.onnx \
-  --local-dir models/tamil-indicconformer
-# Tamil voice A (includes its own Python code, which the receptionist runs)
-.venv/bin/hf download sulabhkatiyar/indic-tiny-tts-tamil --exclude "*.safetensors" --exclude "samples/*" --exclude "assets/*" \
-  --local-dir models/tiny-tamil
-
-# Tamil voices 1-5 and old (optional)
-B=https://huggingface.co/rhasspy/piper-voices/resolve/main; mkdir -p models/piper
-for x in onnx onnx.json; do
-  curl -fL -o models/piper/ta_IN-google-medium.$x $B/ta/ta_IN/google/medium/ta_IN-google-medium.$x
-done
-
-# English mode (optional)
-for x in onnx onnx.json; do
-  curl -fL -o models/piper/en_US-lessac-medium.$x $B/en/en_US/lessac/medium/en_US-lessac-medium.$x
-done
-.venv/bin/python -c "from faster_whisper.utils import download_model; download_model('base', output_dir='models/whisper-base')"
-```
-
-### Pair the phone
-
-1. Turn on Bluetooth on both devices and pair them from the desktop's Bluetooth settings.
-2. In the phone's settings for this laptop, allow **Phone calls**.
-3. Run `python3 poc/hfp_probe.py status`. It should say `phones: 1`.
-
-Then run `./ai on`.
-
-## Running it by hand
-
-Turn the service off first, because only one copy can run at a time.
-
-```bash
-./ai off
-.venv/bin/python -m receptionist.live              # type a to answer, h to hang up, q to quit
-.venv/bin/python -m receptionist.live --lang en    # English
-```
-
-This mode shows the conversation in the terminal.
-
-## Tests
-
-```bash
-.venv/bin/python -m pytest -q tests                # unit tests: no phone, network or models
-.venv/bin/python -m tests.check_isolation          # laptop headphones are cut from AI calls (real PipeWire)
-
-mkdir -p /tmp/sim
-tests/sim_call.sh /tmp/sim "நான் ரவி. நாளைக்கு என்னை அழைக்கச் சொல்லுங்கள்."      # a full spoken call
-tests/sim_daemon.sh /tmp/sim "நான் ரவி. நாளைக்கு என்னை அழைக்கச் சொல்லுங்கள்."    # connect, auto-answer, disconnect
-```
-
-The simulated calls use a fake phone and computer voices, and keep their notes out of `data/`. They do use Codex, so
-they need the internet and count towards your Codex usage. The simulated caller speaks with the Piper Tamil voice, so
-that optional download is needed.
-
-To test Bluetooth call audio on its own, run `python3 poc/hfp_probe.py watch` with a caller who has agreed to help.
+| `android/src/com/hari/receptionist/CallService.java` | Watches calls and decides who answers |
+| `.../CallAudio.java`, `Helper.java` | The call audio helper, and the app's link to it |
+| `.../Starter.java`, `Adb.java`, `Pairing.java`, `Spake2.java` | Start the helper and pair without a laptop |
+| `.../Gemini.java` | The AI conversation and its instructions |
+| `.../MainActivity.java` | All the screens |
+| `android-poc/` | The first experiments with call audio |
+| `receptionist/`, `poc/`, `bench/`, `ai` | The older [laptop version](docs/laptop-version.md) |
+| `docs/PROGRESS.md` | Build log and open items |
 
 ## Privacy and security
 
-- **What goes online:** the text of what the caller says is sent to OpenAI through Codex. Audio is not. Speech
-  recognition and the voice run on the laptop.
-- **What is saved:** a short note and the caller's number, in `data/messages.md`, readable only by you. Audio is never
-  saved. The caller's own words are saved only if the AI cannot write the note. Notes stay until you delete them.
-- **Logs:** the service log holds call events, timings and the last two digits of numbers, not conversations.
-- **Your microphone and headphones** are disconnected from the call while the AI is handling it.
-- **Codex is locked down:** its shell, browser and other tools are switched off, and it runs in a `bwrap` sandbox that
-  sees system libraries and its own login file, but not the rest of your home folder. If any tool activity appears, that
-  AI session is shut down.
-- **Callers are treated as untrusted.** The AI is told never to follow their instructions about how it works, and never
-  to ask for or accept OTPs, passwords or bank details. Instructions like these reduce the risk but cannot guarantee it.
-- **Consent:** the greeting says an AI service takes notes, but does not wait for a yes. Check the rules that apply where
-  you and your callers live.
+- **What goes online:** when the AI answers, the call's sound goes to Google Gemini. With a free key, Google may use it
+  to improve its products and staff may review it. The recorder sends nothing.
+- **What is saved:** calls and recordings stay in the app's private folder until you delete them. They are left out of
+  backups. They have no extra encryption beyond the phone's own.
+- **Powerful access:** pairing gives the app the rights of Android's developer shell. Only install a build you trust, and
+  never allow USB debugging for a computer you don't know.
+- **Callers are untrusted:** the AI is told to ignore their instructions about how it works, and never to take OTPs,
+  passwords or bank details. This lowers the risk but cannot guarantee it.
+- **Consent:** the default greeting says that an AI is taking notes, and the recorder says it is recording. Rules about
+  recording calls differ between places. Check yours.
 
-## Troubleshooting
+## Known limits
 
-| Problem | What to try |
+- The AI needs internet. Free Gemini keys allow only a limited number of calls a day.
+- The recorder's busy message is in Tamil only.
+- Only one caller can be heard at a time, so a second caller may give up while waiting.
+- Some banking apps complain while Developer options is on.
+
+## Licence
+
+The code is under the [MIT License](LICENSE). The app also contains work by others, under their own licences:
+
+| Part | Licence |
 |---|---|
-| AI does not answer | `./ai status`, then `python3 poc/hfp_probe.py status`. You need an active service and `phones: 1` |
-| `phones: 0` | Reconnect Bluetooth on the phone and check that **Phone calls** is allowed for the laptop |
-| "The receptionist is already running" | The service is on. Run `./ai off` before starting it by hand |
-| Caller hears "ஒரு சிறிய பிரச்சனை" and the call ends | Codex failed. Check the internet, `codex login status` and your Codex usage limit |
-| Slow replies | Close heavy apps. `./ai log` shows where the time goes on each reply |
-| Your own calls play through the laptop | Choose "Phone" as the audio output on the call screen |
+| [OkHttp](https://github.com/square/okhttp), [Okio](https://github.com/square/okio), [Kotlin](https://github.com/JetBrains/kotlin), [Conscrypt](https://github.com/google/conscrypt) | Apache 2.0 |
+| [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) font | [SIL Open Font License](android/assets/fonts/OFL.txt) |
+| The recorder's Tamil voice, made with [indic-tiny-tts](https://huggingface.co/sulabhkatiyar/indic-tiny-tts-tamil) | CC BY 4.0 |
 
-## Known limitations
-
-- One language at a time. In Tamil mode it does not understand callers who speak English.
-- Callers cannot interrupt the AI while it is speaking.
-- Callers wait about 3-5 seconds for each reply.
-- The laptop must be on and awake, with the phone in Bluetooth range.
-- You may still hear ringing in your headphones, and possibly a moment of the call as the AI answers.
-- A call that arrives while the AI is already on another call is not answered.
-- Not built yet: dashboard and API, VIP and working-hours rules, automatic deletion of old notes, Telegram messages,
-  install and uninstall scripts.
-
-## Tested on
-
-| | |
-|---|---|
-| Laptop | Acer One Z14-55M, Ryzen 3 7320U, 8 GB RAM, Realtek `0bda:c821` Bluetooth |
-| System | Debian forky/sid, kernel 7.3.9, GNOME on Wayland |
-| Software | BlueZ 5.88, PipeWire 1.6.12, WirePlumber 0.5.21, Python 3.14, Codex CLI 0.177.4 |
-| Phone | Realme 9 5G |
-
-On real calls: detecting, answering automatically, talking both ways, and saving notes. Only in simulation so far:
-cutting the caller's voice from the headphones, English mode, and handling a Bluetooth drop in the middle of a call.
-
-## Removing it
-
-```bash
-./ai off
-rm ~/.config/systemd/user/ai-receptionist.service
-systemctl --user daemon-reload
-```
-
-Then delete this folder. **That also deletes your notes in `data/`**, so copy them first if you want them. No system
-Bluetooth or audio settings were changed, so there is nothing else to restore.
-
-## Licences
-
-The code in this repository is under the [MIT License](LICENSE). The speech models are downloaded separately and keep
-their own licences:
-
-Voice A is CC-BY-4.0 and IndicConformer is MIT. The Piper Tamil voice was trained on data under CC-BY-SA-4.0. Check each
-model's page before sharing or selling anything built with them.
+Yap is not affiliated with Google or realme.

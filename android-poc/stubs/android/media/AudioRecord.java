@@ -1,0 +1,1 @@
+package android.media; public class AudioRecord { public void startRecording(){} public int read(short[] b,int o,int n){return 0;} public void stop(){} public void release(){} public AudioDeviceInfo getRoutedDevice(){return null;} }

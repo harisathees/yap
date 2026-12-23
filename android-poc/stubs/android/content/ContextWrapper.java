@@ -1,0 +1,1 @@
+package android.content; public class ContextWrapper extends Context { public ContextWrapper(Context c){} public String getPackageName(){return null;} public String getOpPackageName(){return null;} public Context getApplicationContext(){return null;} }

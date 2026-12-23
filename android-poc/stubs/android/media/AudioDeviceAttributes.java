@@ -1,0 +1,1 @@
+package android.media; public class AudioDeviceAttributes { public AudioDeviceAttributes(AudioDeviceInfo d){} }

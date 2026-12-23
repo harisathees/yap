@@ -70,3 +70,37 @@ Run: `.venv/bin/python -m receptionist.live` (`--lang en` for English, `--auto N
 - [x] AI calls are cut from the laptop's headphones/speakers as well as its microphone (tests/check_isolation.py, real PipeWire)
 - [ ] Ringing, and up to about 1 s if the system relinks mid-call, can still be heard; not yet checked on a real call
 - [x] Real call answered automatically with voice A (3 replies, caller waited 3.2-3.7 s)
+
+## Update 2026-12-23: Android app (no laptop, no Bluetooth, no root)
+- [x] `android-poc/`: real calls showed the Realme can hear the caller and speak to them; only a media track sent to the phone line works
+- [x] `android/`: app using Shizuku + Gemini Live. Test version answered, talked, took a note and hung up by itself on a real call
+- [x] `tests/gemini_live.py`: Tamil conversation, trick caller and OTP refusal with made-up speech (first sound after about 1 s)
+- [x] Version 1.0 built: AI switch (any caller), recorder switch, call history with transcript, recordings, take over, start after reboot
+- [x] Recorder silence detection: `android/test/EndpointerTest.java`, 7 cases with two voice samples
+- [ ] Not yet seen on a real call: version 1.0, the recorder, playback, take over, screen locked and unplugged, phone restart
+- User decision: any caller can be answered. The key is still a free one; the app shows a one-time notice that Google may review free-plan calls
+
+## Update 2026-12-23: version 1.1, no Shizuku
+- [x] User tested version 1.0 (AI and recorder) on real calls and reports it works
+- [x] Own adb client (`Adb.java`, `AdbKey.java`, `Starter.java`), key format checked against Google's adb (`android/test/AdbKeyTest.java`)
+- [x] Helper listens only on 127.0.0.1 and only obeys the app's signature
+- [x] On the phone: started by itself after an app update, wireless debugging switched off again afterwards
+- One-time setup: `adb tcpip 5555`, tap "Fix what is missing" in the app, Always allow, then `adb usb`
+- [ ] Not yet seen: a real call on 1.1, start after a phone restart
+
+- [x] Version 1.2: saved contact names in the list, call page and notifications (looked up on the phone, not stored or sent to the AI)
+
+## Update 2026-12-23: versions 1.3 and 1.4
+- [x] New look: tiles, live sound wave, avatars, filters, waveform for recordings (Bricolage Grotesque font, OFL)
+- [x] Welcome tour: intro, owner's name, permissions with reasons, battery, call audio, Gemini key, switches
+- [x] On-phone pairing without a laptop (`Spake2.java`, `Pairing.java`, `PairService.java`); maths checked by `android/test/Spake2Test.java`
+- [x] The owner's name is used in the AI prompt; other owners get a busy message without a name
+- [x] 1.5-1.7: renamed Yap; key box with an eye button; slim switches; editable greeting ("What I say")
+- [x] Code review fixes: silent call if call audio stops while answering, second caller during a call, recordings and history survive a crash, faster helper handover
+- [x] 1.8: a second caller who rings during a Yap call is recorded when the first call ends (`Lines.java`); if call audio drops, Yap keeps the caller up to 20 s and carries on
+- [x] 1.8.2: security review (no copying to a new phone, Delete all removes damaged copies, limited helper connections). 1.9: App info page
+- [x] 2.0: optimisation. Home wave rests after 8 s, helper sleeps between calls, R8 removes unused library code (`android/shrink.pro`), long call lists load in parts
+- [x] 2.0: other phones. Fallback ways to hear (VOICE_DOWNLINK) and speak (uplink injection), auto-start and brand hints in the tour, Yap stops answering after call audio fails twice in a row. Fallbacks have never run: no other phone here
+- [x] 2.1: no name in the code as a fallback; name can be changed in Settings
+- [x] Repository set up as Yap: README, AGENTS.md, CLAUDE.md, `android/get-tools.sh`; laptop guide moved to `docs/laptop-version.md`
+- [ ] Not yet seen: these fixes in a real call, pairing on a real phone, the tour on a fresh install, any phone other than the Realme

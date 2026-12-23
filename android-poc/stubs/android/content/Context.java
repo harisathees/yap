@@ -1,0 +1,1 @@
+package android.content; public abstract class Context { public abstract String getPackageName(); public abstract String getOpPackageName(); public abstract Context getApplicationContext(); public AttributionSource getAttributionSource(){return null;} }

@@ -1,0 +1,1 @@
+package android.media.audiopolicy; public class AudioProductStrategy { public boolean supportsAudioAttributes(android.media.AudioAttributes a){return false;} }
