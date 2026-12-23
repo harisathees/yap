@@ -63,7 +63,7 @@ android/test.sh speech.wav      # the app's own logic. Any 16 kHz mono recording
 ```
 
 `tests/gemini_live.py` plays recorded callers to the real AI, using the app's own instructions. It needs Python with
-`numpy` and `websockets`, and your key in `config/gemini.key`, which Git ignores. It counts towards your Gemini limit.
+`numpy` and `websockets`, and your key in a file you create, `config/gemini.key`, which Git ignores. It counts towards your Gemini limit.
 
 To see the screens with made-up calls:
 `adb shell am start -n com.hari.receptionist/.MainActivity --ez demo true`
@@ -86,7 +86,7 @@ phone and obeys only the app that started it. Wireless debugging is switched off
 | `.../Gemini.java` | The AI conversation and its instructions |
 | `.../MainActivity.java` | All the screens |
 | `android-poc/` | The first experiments with call audio |
-| `receptionist/`, `poc/`, `bench/`, `ai` | The older [laptop version](docs/laptop-version.md) |
+| `android/make_busy.py` | Makes the recorder's busy message |
 | `docs/PROGRESS.md` | Build log and open items |
 
 ## Privacy and security

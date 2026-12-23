@@ -1,7 +1,6 @@
 # Notes for coding agents
 
-Yap is an Android app that answers phone calls with an AI or a recorder. The app is in `android/`. The Python code
-(`receptionist/`, `poc/`, `bench/`, `ai`) is an older laptop version: leave it alone unless asked.
+Yap is an Android app that answers phone calls with an AI or a recorder. The app is in `android/`.
 
 ## Commands
 
@@ -9,7 +8,6 @@ Yap is an Android app that answers phone calls with an AI or a recorder. The app
 android/get-tools.sh                    # once: build tools into .android-tools/ (git-ignored)
 android/build.sh                        # builds .android-tools/out/receptionist.apk (no Gradle)
 android/test.sh SPEECH.wav              # laptop tests of the app's logic
-.venv/bin/python -m pytest -q tests     # laptop version
 adb install -r .android-tools/out/receptionist.apk
 ```
 
