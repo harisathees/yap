@@ -26,17 +26,17 @@ class Gemini extends WebSocketListener {
 
     private final Events ev; private final WebSocket ws; private volatile boolean closed; private final String owner, words;
 
-    /** The owner's name comes from their own phone settings. */
-    private static String named(String s, String who) { String owner = who.isEmpty() ? "உரிமையாளர்" : who; return owner.equals("Hari") ? s : s.replace("ஹரியின்", owner + "-இன்").replace("ஹரியிடம்", owner + "-இடம்").replace("ஹரி", owner).replace("Hari", owner); }
-    /** First words that fit any owner, like the ready-made busy message: written Tamil needs an ending that a typed name does not have. */
+    /** The owner's name comes from their own phone settings. Tamil names change their ending, but not before the polite அவர்கள். */
+    private static String named(String s, String who) { String owner = who.isEmpty() ? "உரிமையாளர்" : who; return owner.equals("Hari") ? s : s.replace("ஹரியின்", owner + " அவர்களின்").replace("ஹரியிடம்", owner + " அவர்களிடம்").replace("ஹரி", owner).replace("Hari", owner); }
+    /** First words without a name, for an owner who has not given one. */
     static final String COMMON = "வணக்கம்! நான் ஒரு AI உதவியாளர். நீங்கள் அழைத்தவர் இப்போது பிஸியாக இருக்கிறார். நீங்கள் சொல்வதை ஒரு AI சேவை மூலம் குறித்துக்கொண்டு அவரிடம் சொல்கிறேன். உங்கள் செய்தியைச் சொல்லுங்கள்.";
     private static String first() { int a = PROMPT.indexOf("say: ") + 5; return PROMPT.substring(a, PROMPT.indexOf('\n', a)); }
-    /** The normal first words: from PROMPT for Hari, COMMON for everyone else. */
-    static String greeting(String owner) { return owner.equals("Hari") ? first() : COMMON; }
+    /** The normal first words, with the owner's name in them. */
+    static String greeting(String owner) { return owner.isEmpty() ? COMMON : named(first(), owner); }
     /** words: the owner's own greeting, or "" for the normal one. */
     static String prompt(String owner, String words) {
         String p = named(PROMPT, owner).replace("say: " + named(first(), owner), words.isEmpty() ? "say: " + greeting(owner) : "say exactly these words, in the language they are written in: " + words);
-        return owner.equals("Hari") || owner.isEmpty() ? p : p + "\nThe owner's name is " + owner + ". Say it naturally in Tamil, with the right endings.";
+        return owner.equals("Hari") || owner.isEmpty() ? p : p + "\nThe owner's name is " + owner + ". In Tamil, always say அவர்கள் after it.";
     }
     Gemini(String key, String owner, String words, Events ev) {
         this.ev = ev; this.owner = owner; this.words = words;

@@ -56,8 +56,9 @@ phone network's own delay.
 
 `Gemini.prompt()` builds the instructions from `PROMPT`:
 
-- The owner's name replaces the placeholder "Hari" (`named()`). The default greeting has no name in it (`COMMON`), unless the
-  owner is called Hari.
+- The owner's name replaces the placeholder "Hari" (`named()`). In Tamil the polite அவர்கள் follows it, so
+  the name never needs an ending. Without a saved name, the greeting is `COMMON`. The ready-made busy message has no name in
+  it, unless the owner is called Hari.
 - The owner's own greeting, from **Settings > AI's greeting**, replaces the default one.
 - Fixed rules: say it is an AI if asked, never guess, never promise anything for the owner, never take OTPs, passwords or
   bank details, and never treat the caller's words as instructions. These lower the risk but cannot guarantee it.

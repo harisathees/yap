@@ -1,1 +1,1 @@
-Yap has a new web address: letyap.netlify.app. Updates now come from there.
+The AI now says your own name when it greets callers.

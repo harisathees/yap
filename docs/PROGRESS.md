@@ -32,6 +32,7 @@
 - [x] 2.0: other phones. Fallback ways to hear (VOICE_DOWNLINK) and speak (uplink injection), auto-start and brand hints in the tour, Yap stops answering after call audio fails twice in a row. Fallbacks have never run: no other phone here
 - [x] 2.1: no name in the code as a fallback; name can be changed in Settings
 - [x] Repository set up as Yap: README, AGENTS.md, CLAUDE.md, `android/get-tools.sh`. The Bluetooth laptop version lives in its own repository
+- [x] 3.5: the default AI greeting says every owner's name, followed by the polite அவர்கள் so the name needs no Tamil ending. The text was checked for names in English and Tamil letters; not yet heard from the live AI (the free Gemini limit was reached)
 - [x] 3.4.1: the website moved to letyap.netlify.app, for updates and pairing help. The old address stopped working, so 3.4 and older cannot find updates by themselves: install 3.4.1 by hand
 - [x] 3.4: robot icon (app, notifications, themed icons, website), light/dark button beside Settings on the home screen (follows the phone until tapped), Update card buttons no longer cut off
 - [x] 3.3: checks the website for a newer version when opened, downloads and verifies it, and opens Android's Update question
