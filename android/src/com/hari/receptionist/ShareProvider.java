@@ -17,7 +17,7 @@ public class ShareProvider extends ContentProvider {
         return Intent.createChooser(i, "Share recording");
     }
     private File file(Uri u) throws FileNotFoundException {
-        List<String> p = u.getPathSegments(); if (p.size() != 1 || !p.get(0).matches("rec-\\d{1,18}\\.wav")) throw new FileNotFoundException("not a recording");
+        List<String> p = u.getPathSegments(); if (p.size() != 1 || !p.get(0).matches("(rec|out)-\\d{1,18}\\.wav")) throw new FileNotFoundException("not a recording");
         File f = getContext().getFileStreamPath(p.get(0)); if (!f.isFile()) throw new FileNotFoundException("deleted"); return f;
     }
     @Override public boolean onCreate() { return true; }

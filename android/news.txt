@@ -1,1 +1,1 @@
-You can now upload a sound file as the recorder's busy message.
+New Schedule tab: Yap can call someone at a time you pick, play your message and record the reply.

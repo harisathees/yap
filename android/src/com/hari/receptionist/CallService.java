@@ -8,13 +8,13 @@ import android.telephony.TelephonyManager;
 import android.util.Log;
 import java.io.*;
 
-/** Watches incoming calls. The AI answers if its switch is on; otherwise, or if the AI fails, the recorder can take a message. */
+/** Watches incoming calls (Session): the AI answers if its switch is on; otherwise, or if the AI fails, the recorder can take a message. Also makes the scheduled calls (Dial). */
 public class CallService extends Service implements Helper.Events {
     static volatile String status = "Off"; static volatile boolean running, onCall; static volatile CallService self;
-    static final int IDLE_MS = 45000, AI_GRACE_MS = 6000;
+    static final int IDLE_MS = 45000, AI_GRACE_MS = 6000, RING_MS = 50000;
     private final Handler h = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs; private TelecomManager tm; private PowerManager.WakeLock wake;
-    private Helper audio; private boolean audioReady, inCall; private volatile boolean ringing; private volatile Session session; private android.media.AudioManager phone; private String waiting;  // number of a second caller who is ringing during a call, or null
+    private Helper audio; private boolean audioReady, inCall; private volatile boolean ringing; private volatile Session session; private volatile Dial dial; private boolean cutAgain; private android.media.AudioManager phone; private String waiting;  // number of a second caller who is ringing during a call, or null
 
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("settings", MODE_PRIVATE); }
     /** The name typed in the welcome tour or in Settings, or "" before that. */
@@ -27,12 +27,14 @@ public class CallService extends Service implements Helper.Events {
     static int longest(Context c) { return Math.max(1, Math.min(14, prefs(c).getInt("longest", 4))); }
     static boolean ai(Context c) { return prefs(c).getBoolean("ai", false); }
     static boolean record(Context c) { return prefs(c).getBoolean("record", false); }
+    /** Something needs call audio: a switch is on, or a call is scheduled. */
+    static boolean needed(Context c) { return ai(c) || record(c) || Plans.any(c); }
     static void sync(Context c) {
         Intent i = new Intent(c, CallService.class);
-        if (ai(c) || record(c)) { try { c.startForegroundService(i); } catch (IllegalStateException e) { Log.w("Receptionist", "could not start", e); } } else c.stopService(i);
+        if (needed(c)) { try { c.startForegroundService(i); } catch (IllegalStateException e) { Log.w("Receptionist", "could not start", e); } } else c.stopService(i);
     }
 
-    @Override public void helperReady() { audioReady = true; fails = 0; tellReady(); if (session == null) idle(); else if (session.live) session.openAudio(); else session.answer(); }
+    @Override public void helperReady() { audioReady = true; fails = 0; tellReady(); if (session == null) idle(); else if (session.live) session.openAudio(); else session.answer(); plans(); }
     private int fails;
     /** A notification that pops up, unlike the quiet status one. */
     private void alert(String title, String text, Intent tap) {
@@ -43,7 +45,7 @@ public class CallService extends Service implements Helper.Events {
         if (!prefs.getBoolean("tellReady", false)) return; prefs.edit().remove("tellReady").remove("toldProblem").apply();
         if (prefs.getInt("audioFails", 0) < 2) alert("Yap is ready", ready(), null);
     }
-    private String ready() { return ai(this) ? (record(this) ? "AI is answering calls, recorder is the backup" : "AI is answering calls") : "Recorder answers calls you miss"; }
+    private String ready() { return ai(this) ? (record(this) ? "AI is answering calls, recorder is the backup" : "AI is answering calls") : record(this) ? "Recorder answers calls you miss" : "Ready for your scheduled calls"; }
     /** Call audio could not start. Tell the owner once, and again when it works. */
     private void trouble(String why) {
         fails++; boolean wifi = why.startsWith("Connect to Wi-Fi"), allow = why.startsWith("Allow"); if (!wifi && !allow && fails < 3) return;
@@ -60,20 +62,22 @@ public class CallService extends Service implements Helper.Events {
     } };
     @Override public void lines(String s) {
         int x = Lines.state(s); if (x == Lines.UNKNOWN && phone.getMode() == android.media.AudioManager.MODE_RINGTONE) x = Lines.ONLY_RINGING;
+        if (cutAgain) { cutAgain = false; if (x == Lines.SECOND_GAVE_UP) cut(); }
+        if (dial != null) { if (x == Lines.SWITCHED) dial.end("You took another call"); else if (waiting == null || x != Lines.ONLY_RINGING) dial.lines(s); }
         if (x == Lines.SWITCHED && session != null && session.live) { session.end("you took another call"); return; }
         if (waiting != null && x == Lines.ONLY_RINGING) { next(session != null && !session.leaving.isEmpty() ? session.leaving : "caller hung up"); return; }
         if (session != null && !session.leaving.isEmpty()) session.leave();
     }
     /** The first call is over and the second caller still rings. After a call Yap took, the recorder answers at once; after your own call, the phone rings as usual first. */
     private void next(String why) {
-        String number = waiting; boolean mine = session != null && session.live; waiting = null; h.removeCallbacks(watch); if (session != null) session.end(why);
+        String number = waiting; boolean mine = session != null && session.live; waiting = null; h.removeCallbacks(watch); if (session != null) session.end(why); if (dial != null) dial.end("");
         inCall = false; ringing = true; session = new Session(mine); session.call.number = number;
     }
-    @Override public void started(String error) { if (session != null) session.started(error); }
-    @Override public void caller(byte[] pcm) { Session x = session; if (x != null) x.caller(pcm); }
-    @Override public void queued(int ms) { if (session != null) session.queue = ms; }
+    @Override public void started(String error) { if (session != null) session.started(error); else if (dial != null) dial.started(error); }
+    @Override public void caller(byte[] pcm) { Session x = session; if (x != null) x.caller(pcm); Dial d = dial; if (d != null) d.hear(pcm); }
+    @Override public void queued(int ms) { if (session != null) session.queue = ms; if (dial != null) dial.queued(ms); }
     @Override public void helperGone() {
-        audioReady = false; audio = null; if (session != null) session.audioLost();
+        audioReady = false; audio = null; if (session != null) session.audioLost(); if (dial != null) dial.hangUp("Call audio stopped during the call");
         say("Call audio stopped. Starting it again"); retry(1000);
     }
     private void retry(long ms) { h.removeCallbacks(again); h.postDelayed(again, ms); }
@@ -96,11 +100,11 @@ public class CallService extends Service implements Helper.Events {
         }, "helper-start").start();
     }
     private Helper link(int tries) throws Exception {
-        for (int i = 1; ; i++) try { return new Helper(Starter.key(this), getPackageCodePath(), h, this); } catch (IOException e) { if (i >= tries && !"the helper is restarting".equals(e.getMessage()) || i > 12) throw e; Thread.sleep(500); }
+        for (int i = 1; ; i++) try { return new Helper(Starter.key(this), getPackageCodePath(), h, this); } catch (IOException e) { if ("the helper is restarting".equals(e.getMessage())) tries = 12; if (i >= tries) throw e; Thread.sleep(500); }
     }
     static void startNow() { CallService c = self; if (c != null) c.h.post(() -> { c.gap = 30000; if (c.audio == null) c.retry(0); }); }
     private void idle() {
-        if (session != null) return;
+        if (session != null || dial != null) return;
         if (!audioReady) return;
         if (prefs.getInt("audioFails", 0) > 1) { say("Not answering: call audio does not work on this phone. Turn a switch off and on to try again"); return; }
         say(ready());
@@ -115,8 +119,8 @@ public class CallService extends Service implements Helper.Events {
                 if (number != null && !number.isEmpty()) session.call.number = number;  // Android sends this twice, first without the number
             } else if (TelephonyManager.EXTRA_STATE_OFFHOOK.equals(state)) {
                 ringing = false; inCall = true; if (waiting != null) { waiting = null; h.postDelayed(() -> { if (audio != null && session != null && session.live) audio.askLines(); }, 700); }  // the second caller gave up, or you took that call
-                if (session != null) session.offhook();
-            } else { ringing = inCall = false; waiting = null; if (session != null) session.end(session.live ? "caller hung up" : session.why()); }
+                if (dial != null) dial.off = true; if (session != null) session.offhook();
+            } else { ringing = inCall = false; waiting = null; cutAgain = false; if (dial != null && dial.off) dial.end(""); if (session != null) session.end(session.live ? "caller hung up" : session.why()); h.postDelayed(CallService.this::plans, 4000); }
         }
     };
 
@@ -124,21 +128,26 @@ public class CallService extends Service implements Helper.Events {
         prefs = prefs(this); tm = getSystemService(TelecomManager.class); running = true; self = this;
         phone = getSystemService(android.media.AudioManager.class); inCall = phone.getMode() == android.media.AudioManager.MODE_IN_CALL;
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "receptionist:call"); wake.setReferenceCounted(false); CallStore.recover(this);
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel("on", "Status", NotificationManager.IMPORTANCE_LOW));
-        nm.createNotificationChannel(new NotificationChannel("alert", "Yap needs you, and Yap is ready", NotificationManager.IMPORTANCE_HIGH));
-        nm.createNotificationChannel(new NotificationChannel("new", "New messages", NotificationManager.IMPORTANCE_DEFAULT));
-        startForeground(1, note("Starting")); registerReceiver(calls, new IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED)); helper();
+        Plans.interrupted(this); channels(this);
+        startForeground(1, note("Starting"));
+        registerReceiver(calls, new IntentFilter(TelephonyManager.ACTION_PHONE_STATE_CHANGED)); helper(); h.postDelayed(() -> say(status), 4000);  // just after an update, Android clears our notification
         getSystemService(android.net.ConnectivityManager.class).registerNetworkCallback(new android.net.NetworkRequest.Builder().addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI).build(), wifi);
     }
     @Override public int onStartCommand(Intent i, int f, int id) {
-        if (i != null && "takeover".equals(i.getAction())) { if (session != null && session.live) session.end("you took over the call"); } else idle();
+        if (i != null && "takeover".equals(i.getAction())) { if (session != null && session.live) session.end("you took over the call"); if (dial != null) dial.end("You took over the call"); } else { idle(); plans(); }
         return START_STICKY;
     }
     @Override public IBinder onBind(Intent i) { return null; }
     @Override public void onDestroy() {
         if (session != null) { if (session.live) { waiting = null; session.leaving = ""; session.hangUp("switched off"); } else session.end("switched off"); }
+        if (dial != null) dial.hangUp("Yap was switched off");
         unregisterReceiver(calls); getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(wifi); running = false; self = null; status = "Off"; prefs.edit().remove("tellReady").remove("toldProblem").apply(); getSystemService(NotificationManager.class).cancel(2); h.removeCallbacksAndMessages(null); if (audio != null) audio.close();
+    }
+    static void channels(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("on", "Status", NotificationManager.IMPORTANCE_LOW));
+        nm.createNotificationChannel(new NotificationChannel("alert", "Yap needs you, and Yap is ready", NotificationManager.IMPORTANCE_HIGH));
+        nm.createNotificationChannel(new NotificationChannel("new", "New messages", NotificationManager.IMPORTANCE_DEFAULT));
     }
     static PendingIntent open(Context c) { return PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE); }
     private Notification note(String s) {
@@ -147,6 +156,73 @@ public class CallService extends Service implements Helper.Events {
         return b.build();
     }
     private void say(String s) { status = s; getSystemService(NotificationManager.class).notify(1, note(s)); }
+
+    private void cut() { try { tm.endCall(); } catch (SecurityException e) { } }
+    /** A notification about a scheduled call. */
+    static void told(Context c, CallStore.Call x, String title) {
+        channels(c); String n = Contacts.name(c, x.number);
+        c.getSystemService(NotificationManager.class).notify((int) (x.time / 1000), new Notification.Builder(c, "new").setSmallIcon(R.drawable.ic_stat).setAutoCancel(true).setContentTitle(title + (n.isEmpty() ? x.number : n)).setContentText(x.note).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open(c)).build());
+    }
+    /** Makes a scheduled call if one is due and the phone is free. If not, the alarm comes back every minute until it is too late. */
+    private void plans() {
+        if (!running || dial != null) return; Plans.tidy(this); Plans.Plan p = Plans.due(this); if (p == null) return;
+        if (inCall || ringing || session != null || phone.getMode() != android.media.AudioManager.MODE_NORMAL) { Plans.why = "your phone was in use"; return; }
+        if (audio == null) { Plans.why = "call audio was not running. Connect to Wi-Fi once"; if (!starting) retry(0); return; }
+        Plans.why = ""; byte[] words; try { words = BusyMessage.read(this, p.file()); } catch (IOException e) { Plans.failed(this, p, "Not called: the message is missing"); sync(this); return; }
+        dial = new Dial(p, words); dial.go();
+    }
+
+    /** One scheduled call: dial, wait until they pick up, play the owner's message, record the reply, hang up. Main thread, except hear(). */
+    private class Dial {
+        final Plans.Plan plan; final byte[] words; final CallStore.Call call = new CallStore.Call(); final Endpointer ends = new Endpointer(); final int limit = longest(CallService.this) * 60000;
+        volatile Recorder rec; volatile boolean done, up, listening; volatile int at = -1; boolean off, sound, played; int blind; long began;
+
+        Dial(Plans.Plan p, byte[] w) { plan = p; words = w; call.time = System.currentTimeMillis(); call.number = p.number; call.kind = "out"; }
+        void go() {
+            plan.calling = true; Plans.put(CallService.this, plan); getSystemService(NotificationManager.class).cancel("plan", (int) plan.id); wake.acquire(limit + 120000); onCall = true; say("Calling. Waiting for them to pick up");
+            try {
+                if (getSystemService(TelephonyManager.class).isEmergencyNumber(plan.number)) { end("Not called: this is an emergency number"); return; }
+                Bundle b = new Bundle(); if (tm.getDefaultOutgoingPhoneAccount("tel") == null && !tm.getCallCapablePhoneAccounts().isEmpty()) b.putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, tm.getCallCapablePhoneAccounts().get(0));  // two SIMs and no favourite: Android would stop to ask which
+                tm.placeCall(android.net.Uri.fromParts("tel", plan.number, null), b);
+            } catch (SecurityException e) { end("Not called: allow Yap to make phone calls"); return; } catch (RuntimeException e) { end("Not called: the phone refused"); return; }
+            h.postDelayed(() -> { if (!done && !inCall) end("Not called: the phone did not dial"); }, 10000); h.postDelayed(() -> { if (!up) hangUp(""); }, RING_MS); h.postDelayed(this::ask, 1000);
+        }
+        /** Android does not tell apps when the other person picks up, but the helper can see it. */
+        private void ask() { if (done || up) return; if (audio != null) audio.askLines(); h.postDelayed(this::ask, 500); }
+        void lines(String s) {
+            if (done || up || !inCall) return;
+            if (Lines.picked(s)) {
+                up = true; began = SystemClock.elapsedRealtime(); say("They picked up"); audio.start(true);
+                h.postDelayed(() -> { if (!sound) hangUp("They picked up, but call audio did not start"); }, 8000); h.postDelayed(() -> hangUp(""), limit);
+            } else if (Lines.state(s) == Lines.UNKNOWN && ++blind > 10) hangUp("This phone does not tell me when someone picks up");
+        }
+        void started(String error) {
+            if (done || sound) return; if (!error.isEmpty()) { Log.w("Receptionist", "dial audio: " + error); hangUp("They picked up, but I couldn't play your message"); return; }
+            sound = true; try { rec = new Recorder(getFileStreamPath("out-" + call.time + ".wav")); } catch (IOException e) { Log.w("Receptionist", "no recording", e); }
+            h.postDelayed(() -> {  // give them time to say hello
+                if (done || audio == null) return; say("Playing your message"); at = 0; audio.play(words);
+                h.postDelayed(() -> { if (done) return; played = listening = true; say("Recording the reply"); }, words.length / 48 + 400);
+            }, 1200);
+        }
+        void queued(int ms) { if (sound && ms < 0) hangUp("They picked up, but the speaking channel closed"); }
+        void hear(byte[] pcm) {  // helper thread
+            Recorder r = rec; if (done || r == null) return; int p = at; if (p < 0) r.write(pcm); else { r.write(BusySound.mix(pcm, words, p)); at = p + pcm.length / 2; }
+            if (listening && ends.feed(pcm)) { listening = false; h.post(() -> hangUp("")); }
+        }
+        void hangUp(String why) { if (done) return; cut(); if (waiting != null && audio != null) { cutAgain = true; h.postDelayed(() -> { if (cutAgain && audio != null) audio.askLines(); }, 1500); } end(why); }  // with a second caller ringing, Android may turn that one away first
+        /** why: what went wrong, or "" for a normal end. */
+        void end(String why) {
+            if (done) return; done = true; dial = null; onCall = listening = false; if (up && audio != null) audio.stop();
+            if (up) call.seconds = (int) ((SystemClock.elapsedRealtime() - began) / 1000);
+            if (rec != null) { rec.close(); if (rec.seconds() > 0) { call.recording = rec.file.getName(); call.seconds = rec.seconds(); } else rec.file.delete(); }
+            boolean again = !up && why.isEmpty() && plan.retry && !plan.second;
+            call.note = !why.isEmpty() ? why : !up ? again ? "Didn't pick up. I'll try once more in 5 minutes" : "Didn't pick up" : !played ? "Picked up, but hung up before your message ended" : ends.spoke() ? "Your message was played, and they replied" : "Your message was played. No reply";
+            if (!CallStore.add(CallService.this, call)) Log.w("Receptionist", "could not save the call");
+            if (again) { plan.second = true; plan.calling = plan.warned = false; plan.time = System.currentTimeMillis() + PlanRule.AGAIN_MS; Plans.put(CallService.this, plan); } else Plans.remove(CallService.this, plan.id);
+            told(CallService.this, call, "Your call to "); Log.i("Receptionist", "scheduled call ended, picked up: " + up + ", played: " + played); idle(); if (session == null && wake.isHeld()) wake.release();
+            h.post(() -> { if (running) sync(CallService.this); });
+        }
+    }
 
     private class Session implements Gemini.Events {
         final CallStore.Call call = new CallStore.Call(); final boolean mayRecord = record(CallService.this), useAi; final int limit = longest(CallService.this) * 60000;
@@ -229,7 +305,6 @@ public class CallService extends Service implements Helper.Events {
             if (done) return; if (phone.getMode() == android.media.AudioManager.MODE_RINGTONE && waiting != null) { next(leaving); return; }
             cut(); if (waiting != null) next(leaving); else end(leaving);
         }
-        private void cut() { try { tm.endCall(); } catch (SecurityException e) { } }
         void end(String why) {
             if (done) return;
             done = true; session = null; recording = false; onCall = false; if (ai != null) ai.close(); if (live && audio != null) audio.stop();

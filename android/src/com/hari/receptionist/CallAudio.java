@@ -15,7 +15,7 @@ import java.util.ArrayDeque;
 /** Runs as the shell user, started by Starter. Listens only inside the phone, and only obeys the app: the app must sign a
  *  fresh random number with the key whose public half was given on the command line. Streams the caller's voice out and plays the AI's voice to the caller. Stores nothing. */
 public class CallAudio {
-    static final int PORT = 28761, VERSION = 6;  // raise VERSION when this file or the messages change
+    static final int PORT = 28761, VERSION = 7;  // raise VERSION when this file or the messages change
     static final byte[] PURPOSE = "receptionist-helper:".getBytes();
     private static final int IN = 16000, OUT = 48000;
     private final ArrayDeque<byte[]> queue = new ArrayDeque<>();

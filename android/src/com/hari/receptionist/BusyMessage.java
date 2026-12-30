@@ -8,27 +8,29 @@ import java.io.*;
 import java.nio.file.*;
 import java.util.function.Consumer;
 
-/** What the recorder says before the beep: the owner's own recording or sound file, or one that comes with the app. */
+/** The owner's messages, recorded or from a sound file: what the recorder says before the beep, and what scheduled calls say. name is the file it is kept in. */
 class BusyMessage {
-    static final int MAX_S = 20, MAX_FILE = 40 << 20; private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    static final int MAX_S = 20, MAX_FILE = 40 << 20; static final String OWN = "busy-own.pcm"; private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private volatile boolean on = true, keep; private final long began = SystemClock.elapsedRealtime();
 
-    private static File file(Context c) { return c.getFileStreamPath("busy-own.pcm"); }
-    static boolean own(Context c) { return file(c).length() > 2 * BusySound.RATE; }
-    static void useDefault(Context c) { file(c).delete(); }
+    static boolean has(Context c, String name) { return c.getFileStreamPath(name).length() > 2 * BusySound.RATE; }
+    static void delete(Context c, String name) { c.getFileStreamPath(name).delete(); }
+    static byte[] read(Context c, String name) throws IOException { return Files.readAllBytes(c.getFileStreamPath(name).toPath()); }
+    static void copy(Context c, String from, String to) throws IOException { save(c, to, read(c, from)); }
+    /** The recorder's busy message: the owner's own, or the one in the app. */
     static byte[] load(Context c) throws IOException {
-        if (own(c)) try { return Files.readAllBytes(file(c).toPath()); } catch (IOException e) { }  // then use the one in the app
+        if (has(c, OWN)) try { return read(c, OWN); } catch (IOException e) { }  // then use the one in the app
         try (InputStream in = c.getAssets().open(CallService.owner(c).equals("Hari") ? "busy.pcm" : "busy_any.pcm")) { return in.readAllBytes(); }
     }
 
     /** Records from the microphone until stop(). done gets "" or what went wrong; it is not called after cancel(). Needs RECORD_AUDIO. */
-    static BusyMessage record(Context c, Consumer<String> done) {
-        BusyMessage m = new BusyMessage(); new Thread(() -> { String r = m.take(c); if (m.keep) MAIN.post(() -> done.accept(r)); }, "busy-record").start(); return m;
+    static BusyMessage record(Context c, String name, Consumer<String> done) {
+        BusyMessage m = new BusyMessage(); new Thread(() -> { String r = m.take(c, name); if (m.keep) MAIN.post(() -> done.accept(r)); }, "busy-record").start(); return m;
     }
     void stop() { keep = true; on = false; }
     void cancel() { on = false; }
     int seconds() { return (int) (SystemClock.elapsedRealtime() - began) / 1000; }
-    private String take(Context c) {
+    private String take(Context c, String name) {
         ByteArrayOutputStream o = new ByteArrayOutputStream(); AudioRecord r = null;
         try {
             r = new AudioRecord(MediaRecorder.AudioSource.MIC, BusySound.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, BusySound.RATE);
@@ -38,17 +40,17 @@ class BusyMessage {
             if (on) keep = true;  // reached the time limit
             if (!keep) return "";
             byte[] x = BusySound.finish(o.toByteArray()); if (x == null) return "I couldn't hear enough. Hold the phone closer and try again";
-            save(c, x); return "";
+            save(c, name, x); return "";
         } catch (IOException | RuntimeException e) { keep |= on; return "Could not record: " + e.getClass().getSimpleName(); }
         finally { if (r != null) r.release(); }
     }
-    private static void save(Context c, byte[] x) throws IOException { File t = c.getFileStreamPath("busy-own.tmp"); Files.write(t.toPath(), x); Files.move(t.toPath(), file(c).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
+    private static void save(Context c, String name, byte[] x) throws IOException { File t = c.getFileStreamPath("message.tmp"); Files.write(t.toPath(), x); Files.move(t.toPath(), c.getFileStreamPath(name).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
 
     /** Uses a sound file from the phone. done gets "" or what went wrong; it is not called after cancel(), which keeps the old message. */
-    static BusyMessage upload(Context c, Uri from, Consumer<String> done) {
-        BusyMessage m = new BusyMessage(); new Thread(() -> { String r = m.copy(c, from); if (m.on) MAIN.post(() -> done.accept(r)); }, "busy-upload").start(); return m;
+    static BusyMessage upload(Context c, String name, Uri from, Consumer<String> done) {
+        BusyMessage m = new BusyMessage(); new Thread(() -> { String r = m.fetch(c, name, from); if (m.on) MAIN.post(() -> done.accept(r)); }, "busy-upload").start(); return m;
     }
-    private String copy(Context c, Uri from) {
+    private String fetch(Context c, String name, Uri from) {
         File t = c.getFileStreamPath("busy-up.tmp");  // a copy first: files from online storage can't always be read out of order
         try {
             if (!"content".equals(from.getScheme())) throw new IOException("not from the file picker");
@@ -58,19 +60,19 @@ class BusyMessage {
             }
             byte[] raw = SoundFile.read(t, MAX_S, () -> on); if (raw == null) return "";
             byte[] x = BusySound.finish(raw); if (x == null) return "I couldn't hear enough in that file. Pick another one";
-            if (on) save(c, x); return "";
+            if (on) save(c, name, x); return "";
         } catch (SoundFile.Bad e) { return e.getMessage(); }
         catch (IOException | RuntimeException e) { return "I can't read that file. Try an MP3, M4A or WAV"; }
         finally { t.delete(); }
     }
 
-    /** Plays the current message on the phone until it ends or cancel() is called. */
-    static BusyMessage preview(Context c, Runnable done) {
+    /** Plays the message on the phone until it ends or cancel() is called. */
+    static BusyMessage preview(Context c, String name, Runnable done) {
         BusyMessage m = new BusyMessage();
         new Thread(() -> {
             AudioTrack t = null;
             try {
-                byte[] x = load(c); t = new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                byte[] x = name.equals(OWN) ? load(c) : read(c, name); t = new AudioTrack.Builder().setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                     .setAudioFormat(new AudioFormat.Builder().setSampleRate(BusySound.RATE).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()).setBufferSizeInBytes(9600).build(); t.play();
                 for (int i = 0; m.on && i < x.length; i += 1920) if (t.write(x, i, Math.min(1920, x.length - i)) < 0) break;
                 if (m.on) { t.stop(); Thread.sleep(250); }

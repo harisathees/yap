@@ -117,6 +117,28 @@ recorder stops, your microphone comes back, and the call stays open.
 `Session.tick()` runs every 0.3 seconds during a call and checks these limits. The helper reports how much of the AI's
 speech is still waiting to be played, so Yap never hangs up in the middle of a goodbye.
 
+### Calls Yap makes
+
+The owner schedules them in the **Schedule** tab: a number, a time and a message (recorded or uploaded, tidied up by `BusySound`
+like the busy message). `Plans` keeps them and sets one alarm for whatever comes next; `CallService.Dial` makes the call.
+
+```
+1 minute before ── notification with "Cancel the call"
+on time ── phone free and call audio running? ── no ──> try again every minute, give up after 10
+   │
+DIAL ── ask the helper twice a second what the call is doing (`Lines`): 3 dialling, 4 ringing there, 1 picked up
+   ├─ not picked up in 50 s, or they decline ──> hang up. "Try once more" calls again 5 minutes later, once
+   └─ PICKED UP ── open call audio, mute the microphone, start recording
+          1.2 s ─> play the message and beep ─> their reply ─> silence (`Endpointer`) ─> hang up ─> save
+```
+
+- Normal apps cannot see that someone picked up. The helper can, because it runs as the shell user.
+- The recording has both sides: `BusySound.mix` lays the message over what the phone hears.
+- A plan is marked `calling` before it is dialled. If Yap is killed during the call, it is reported, never dialled again.
+- `PlanRule` allows full phone numbers only: no emergency or short numbers, and no `*` or `#` codes. At most 10 calls can wait.
+- Voicemail counts as picking up. Yap cannot tell the difference.
+- While a call is scheduled, the service keeps running even if both switches are off. Incoming calls then ring as usual.
+
 ## 4. Two callers at once
 
 A phone can only carry one caller's sound at a time, so the second caller hears ringing until the first call ends.
@@ -234,10 +256,12 @@ left out of backups and phone-to-phone copies.
 | File | What it holds |
 |---|---|
 | `files/calls.json` | Each call: time, number, name given, note, chat, length |
+| `files/out-<time>.wav` | Recordings of calls Yap made, both sides |
+| `files/plan-<id>.pcm` | The message for a scheduled call, deleted after the call |
 | `files/rec-<time>.wav` | Recordings, 16 kHz mono, about 2 MB a minute |
 | `files/busy-own.pcm` | Your own busy message, if you recorded or uploaded one. **Delete all** keeps it |
 | `files/adb.key` | The app's private key for the helper and pairing |
-| `shared_prefs/settings.xml` | Settings and the Gemini key |
+| `shared_prefs/settings.xml` | Settings, the Gemini key, and scheduled calls (number and time) |
 
 Names and photos from your contacts are looked up when a screen is shown. They are not saved with the call or sent anywhere. Calls
 and recordings stay until you delete them or uninstall the app. Numbers, messages and keys are never written to the log.
@@ -260,7 +284,8 @@ To release a version: raise the version in `AndroidManifest.xml`, write one line
 | File | Job |
 |---|---|
 | `CallService.java` | Watches calls and runs each one (`Session`). Start reading here |
-| `Lines.java` | Works out what the first and second call are doing |
+| `Plans.java`, `PlanRule.java` | Scheduled calls, their alarm, and when and whom Yap may call |
+| `Lines.java` | Works out what the first and second call are doing, and when someone picks up |
 | `Gemini.java` | The AI's instructions and the live connection |
 | `CallAudio.java` | The helper that hears and speaks in calls |
 | `Helper.java` | The app's end of the link to the helper |

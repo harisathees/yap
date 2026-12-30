@@ -32,5 +32,12 @@ class BusySound {
         }
         return out;
     }
+    /** Lays our message (24 kHz) over what we hear (16 kHz), so a recording has both sides. at: how many 16 kHz samples of the message have been heard. */
+    static byte[] mix(byte[] heard, byte[] message, int at) {
+        byte[] out = new byte[heard.length / 2 * 2]; int all = message.length / 2;
+        for (int i = 0; i < out.length / 2; i++) { long p = (at + (long) i) * 3; int k = (int) (p / 2); double v = k + 1 >= all ? 0 : p % 2 == 0 ? at(message, k) : (at(message, k) + at(message, k + 1)) / 2.0; put(out, i, at(heard, i) + v); }
+        return out;
+    }
+    private static int at(byte[] b, int i) { return (short) ((b[2 * i] & 255) | (b[2 * i + 1] << 8)); }
     private static void put(byte[] b, int i, double v) { int s = (int) Math.max(-32768, Math.min(32767, v)); b[2 * i] = (byte) s; b[2 * i + 1] = (byte) (s >> 8); }
 }

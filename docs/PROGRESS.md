@@ -32,6 +32,8 @@
 - [x] 2.0: other phones. Fallback ways to hear (VOICE_DOWNLINK) and speak (uplink injection), auto-start and brand hints in the tour, Yap stops answering after call audio fails twice in a row. Fallbacks have never run: no other phone here
 - [x] 2.1: no name in the code as a fallback; name can be changed in Settings
 - [x] Repository set up as Yap: README, AGENTS.md, CLAUDE.md, `android/get-tools.sh`. The Bluetooth laptop version lives in its own repository
+- [x] 3.8: Attend and Schedule tabs. Yap calls a number at a set time, waits until they pick up, plays the owner's message, records both sides and hangs up (`Plans.java`, `CallService.Dial`). NOT YET TRIED on a real call: dialling, noticing the pick-up, the message being heard, the recording
+- [x] 3.8: no more false "needs Wi-Fi" warning when the helper restarts after an update without Wi-Fi
 - [x] 3.7: a sound file can be uploaded as the busy message (Settings > Recorder's busy message). Reading MP3, M4A, WAV, FLAC and OGG files PASSED on the Realme, and the button was seen there with made-up data. Picking a file in the app and a real call are not yet tried
 - [x] 3.6: the first page of the tour says what stays on the phone and what goes to Google
 - [x] 3.5: the default AI greeting says every owner's name, followed by the polite அவர்கள் so the name needs no Tamil ending. The text was checked for names in English and Tamil letters; not yet heard from the live AI (the free Gemini limit was reached)

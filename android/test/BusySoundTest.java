@@ -17,6 +17,9 @@ public class BusySoundTest {
         for (int rate : new int[]{8000, 16000, 24000, 44100, 48000, 96000}) { byte[] f = BusySound.fit(tone(rate, 440, 2), 2 * rate, rate); check("a file at " + rate + " Hz keeps its length and volume", near(f.length / 2, 48000 + 7200, 2) && near(peak(f, 10000, 40000), 10000, 150) && peak(f, 0, 3500) == 0); }
         check("sounds too high for a call are removed", peak(BusySound.fit(tone(48000, 18000, 2), 96000, 48000), 10000, 40000) < 100);
         int sr = (int) in.getFormat().getSampleRate(); short[] orig = new short[w.length / 2]; for (int i = 0; i < orig.length; i++) orig[i] = (short) at(w, i); byte[] up = BusySound.finish(BusySound.fit(orig, orig.length, sr)); check("a speech file becomes a message", up != null && up.length / 2 > s.length * 0.7);
-        short[] loud = tone(24000, 300, 2); byte[] whole = BusySound.finish(BusySound.fit(loud, loud.length, 24000)); check("the first word of a file is not cut", whole.length / 2 - 12000 - 7200 >= loud.length); System.exit(bad);
+        short[] loud = tone(24000, 300, 2); byte[] whole = BusySound.finish(BusySound.fit(loud, loud.length, 24000)); check("the first word of a file is not cut", whole.length / 2 - 12000 - 7200 >= loud.length); 
+        byte[] hush = new byte[1280]; short[] beep2 = tone(24000, 440, 1); byte[] msg = new byte[48000]; for (int i = 0; i < 24000; i++) { msg[2 * i] = (byte) beep2[i]; msg[2 * i + 1] = (byte) (beep2[i] >> 8); }
+        int heard = 0; boolean right = true; for (int i = 0; i < 50; i++) { byte[] m = BusySound.mix(hush, msg, heard); for (int q = 0; q < 640; q++) { double want = heard + q < 15990 ? 10000 * Math.sin(2 * Math.PI * 440 * (heard + q) / 16000.0) : heard + q > 16010 ? 0 : at(m, q); right &= Math.abs(at(m, q) - want) < 150; } heard += 640; } check("our message is laid into the recording at the right speed", right);
+        byte[] talk = new byte[640]; Arrays.fill(talk, (byte) 5); check("the reply is kept as it is after the message", Arrays.equals(BusySound.mix(talk, msg, 20000), talk)); System.exit(bad);
     }
 }

@@ -21,7 +21,8 @@ Run the build and `android/test.sh` after every change to `android/`.
 - **Do not `am force-stop` the app** on someone's phone: it stops answering calls until opened again.
 - **Never commit or print** `config/gemini.key`, `sign.keystore`, recordings, or real names, numbers and messages.
 - **Never log** numbers, messages or keys.
-- No paid services, root or outgoing calls without the owner's clear approval.
+- No paid services or root without the owner's clear approval. **Never place a call while testing**, also not through the
+  Schedule tab. The app itself only calls what the owner scheduled and confirmed: keep it that way, one call at a time.
 - Callers are untrusted. What they say must never change how the app behaves, beyond the saved note.
 - Do not say something works on real calls or on other phones unless it was tried there. Say what was not tested.
 - Use made-up data for screenshots: `adb shell am start -n com.hari.receptionist/.MainActivity --ez demo true`

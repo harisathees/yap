@@ -11,6 +11,7 @@ import android.graphics.drawable.*;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.*;
+import android.provider.*;
 import android.provider.Settings;
 import android.text.*;
 import android.text.format.DateUtils;
@@ -29,7 +30,7 @@ public class MainActivity extends Activity {
     static final int LIME = 0xFFD4FF3A, LILAC = 0xFFB9A5FF, DARK = 0xFF111109; static final int[] FUN = {0xFFFFB4D2, 0xFF8FE3FF, 0xFFFFC96B, 0xFFA8F0B4, 0xFFC9B8FF, 0xFFFF9E80};
     private final Handler h = new Handler(Looper.getMainLooper()); private final Map<String, String> names = new HashMap<>();
     private int bg, card, card2, ink, soft, link, warn, shown = -1; private boolean dark, demo; private Typeface big, mid;
-    private String page = "home", filter = "all", test = ""; private long openCall; private int most = 30, homeAt; private String query = ""; private boolean searching; private List<CallStore.Call> calls; private LinearLayout bar, rows; private EditText find; private LinearLayout chips; private TextView updating; private boolean wantUpdate, demoUpdate; private int updateShown; private int tall; private final Map<String, Bitmap> photos = new java.util.concurrent.ConcurrentHashMap<>(); private final Set<String> looked = java.util.concurrent.ConcurrentHashMap.newKeySet(); private final java.util.concurrent.ExecutorService loader = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private String page = "home", tab = "attend", filter = "all", test = ""; private long openCall; private int most = 30, homeAt; private String query = ""; private boolean searching; private List<CallStore.Call> calls; private LinearLayout bar, rows; private EditText find; private LinearLayout chips; private TextView updating; private boolean wantUpdate, demoUpdate; private int updateShown; private int tall; private final Map<String, Bitmap> photos = new java.util.concurrent.ConcurrentHashMap<>(); private final Set<String> looked = java.util.concurrent.ConcurrentHashMap.newKeySet(); private final java.util.concurrent.ExecutorService loader = java.util.concurrent.Executors.newSingleThreadExecutor();
     private TextView status, result, clock; private WaveView wave, track; private View take; private LinearLayout checks; private String checked = ""; private MediaPlayer player; private ImageView play, themeIcon; private boolean changing;
 
     // ---- building blocks
@@ -75,7 +76,7 @@ public class MainActivity extends Activity {
         bars();
         if (demo) demoPage(getIntent());
         else if (!prefs().getBoolean("welcomed", false)) { if (!prefs().getString("key", "").isEmpty() && Starter.ready(this)) prefs().edit().putBoolean("welcomed", true).apply(); else { page = "welcome"; step = prefs().getInt("step", 0); } }
-        if (b != null && !page.equals("welcome") && !b.getString("page", "welcome").equals("welcome")) { page = b.getString("page"); openCall = b.getLong("call"); }  // the same place after a change of colours
+        if (b != null && !page.equals("welcome") && !b.getString("page", "welcome").equals("welcome")) { page = b.getString("page"); openCall = b.getLong("call"); tab = b.getString("tab", "attend"); dId = b.getLong("dId"); dTime = b.getLong("dTime"); dNumber = b.getString("dNumber", ""); dRetry = b.getBoolean("dRetry"); }  // the same place after a change of colours
         draw(false); final int at = b == null ? 0 : b.getInt("at"); if (at > 0 && scroller != null) { final ScrollView v = scroller; v.post(() -> v.scrollTo(0, at)); }
     }
     private static boolean night(Configuration c) { return (c.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES; }
@@ -104,13 +105,13 @@ public class MainActivity extends Activity {
     private Typeface font(int weight) { Typeface t = new Typeface.Builder(getAssets(), "fonts/bricolage.ttf").setFontVariationSettings("'wght' " + weight + ", 'opsz' 24").build(); return t == null ? Typeface.DEFAULT_BOLD : t; }
     @Override protected void onNewIntent(Intent i) { setIntent(i); demo = i.getBooleanExtra("demo", false); if (demo) { demoPage(i); scroller = null; draw(false); final int down = i.getIntExtra("down", 0); if (down > 0 && scroller != null) { final ScrollView v = scroller; v.post(() -> v.scrollTo(0, dp(down))); } if (i.getBooleanExtra("keyhelp", false)) keyHelp(); } else if (!page.equals("welcome") || prefs().getBoolean("welcomed", false)) go("home"); }
     @Override public void onBackPressed() { if (page.equals("home") && searching) closeSearch(); else if (page.equals("welcome") && step > 0) toStep(step - 1); else if (page.equals("about")) go("settings"); else if (page.equals("home") || page.equals("welcome") && !prefs().getBoolean("welcomed", false)) super.onBackPressed(); else go("home"); }
-    @Override protected void onResume() { super.onResume(); if (!CallService.running && (CallService.ai(this) || CallService.record(this))) CallService.sync(this); names.clear(); looked.clear(); shown = -1; h.post(refresh);
+    @Override protected void onResume() { super.onResume(); if (!CallService.running && CallService.needed(this)) CallService.sync(this); names.clear(); looked.clear(); shown = -1; h.post(refresh);
         if (!demo && prefs().getBoolean("welcomed", false)) { if (wantUpdate && getPackageManager().canRequestPackageInstalls()) { wantUpdate = false; Update.install(this); } else Update.check(this, false); } }
     @Override protected void onPause() { super.onPause(); if ((getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0) draw(false); h.removeCallbacks(refresh); stopPlaying(); busyStop(); busyLook(""); }
-    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { if (c == 3) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) toast("Allowed. Tap Record when you are ready"); return; } names.clear(); looked.clear(); draw(false); }
+    @Override public void onRequestPermissionsResult(int c, String[] p, int[] r) { if (c == 3) { if (r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED) toast("Allowed. Tap Record when you are ready"); return; } if (c == 6) { toast(r.length > 0 && r[0] == PackageManager.PERMISSION_GRANTED ? "Allowed. Tap the button again" : "I can't call anyone without that"); return; } names.clear(); looked.clear(); draw(false); }
     @Override protected void onDestroy() { super.onDestroy(); loader.shutdownNow(); }
     private final Runnable refresh = new Runnable() { public void run() {
-        if (page.equals("home") && searching && rows != null) { if (shown != CallStore.version) { shown = CallStore.version; if (!demo) calls = CallStore.all(MainActivity.this); fillCalls(); } }
+        if (page.equals("home") && searching && rows != null) { if (shown != CallStore.version) { shown = CallStore.version; if (!demo) calls = taken(); fillCalls(); } }
         else if ((page.equals("home") || page.equals("about")) && updateShown != Update.stamp || page.equals("home") && shown != CallStore.version || page.equals("welcome") && !tourState().equals(tourShown)) draw(false); else live();
         if (player != null && track != null) { track.played(player.getCurrentPosition() / (float) Math.max(1, player.getDuration())); clock.setText(time(player.getCurrentPosition() / 1000)); }
         h.postDelayed(this, player != null ? 100 : 700);
@@ -118,7 +119,8 @@ public class MainActivity extends Activity {
     private void live() {
         if (status != null) {
             boolean call = CallService.onCall, any = aiOn() || recOn();
-            status.setText(demo ? "AI is answering calls, recorder is the backup" : CallService.running ? CallService.status : "Calls ring as normal"); wave.mode(call ? WaveView.BUSY : any ? WaveView.CALM : WaveView.OFF); take.setVisibility(call ? View.VISIBLE : View.GONE);
+            if (tab.equals("schedule")) { status.setText(call && !demo ? CallService.status : nextCall); wave.mode(call ? WaveView.BUSY : planned ? WaveView.CALM : WaveView.OFF); } else {
+            status.setText(demo ? "AI is answering calls, recorder is the backup" : CallService.running ? CallService.status : "Calls ring as normal"); wave.mode(call ? WaveView.BUSY : any ? WaveView.CALM : WaveView.OFF); } take.setVisibility(call ? View.VISIBLE : View.GONE);
         }
         if (updating != null) { updating.setText(demo ? "" : Update.state); updating.setVisibility(updating.length() == 0 ? View.GONE : View.VISIBLE); }
         if (checks != null) checklist();
@@ -129,7 +131,7 @@ public class MainActivity extends Activity {
     private void draw(boolean slide) {
         final int at = slide || scroller == null ? 0 : scroller.getScrollY(); scroller = null;
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE); stopPlaying(); busyStop(); busyText = busyRec = busyPlay = busyBack = null; status = result = clock = null; wave = track = null; bar = rows = null; find = null; updating = null; updateShown = Update.stamp; checks = null; checked = ""; shown = CallStore.version;
-        if (page.equals("settings")) settings(slide); else if (page.equals("about")) about(slide); else if (page.equals("welcome")) welcome(slide); else if (page.equals("call")) detail(slide); else home(slide);
+        if (page.equals("settings")) settings(slide); else if (page.equals("about")) about(slide); else if (page.equals("welcome")) welcome(slide); else if (page.equals("call")) detail(slide); else if (page.equals("plan")) plan(slide); else home(slide);
         live(); if (at > 0 && scroller != null) { final ScrollView v = scroller; v.post(() -> v.scrollTo(0, at)); }
     }
 
@@ -138,7 +140,7 @@ public class MainActivity extends Activity {
         LinearLayout l = screen(slide), r = row(); boolean any = aiOn() || recOn(); int back = any ? LIME : card, on = any ? DARK : ink;
         r.setMinimumHeight(dp(64)); TextView hey = text(r, CallService.owner(this).isEmpty() ? "Hey there" : "Hey " + CallService.owner(this), 30, ink, big); hey.setLayoutParams(grow()); hey.setMaxLines(2); hey.setEllipsize(TextUtils.TruncateAt.END); ImageView g = icon(R.drawable.ic_tune, ink, card, 48, 12); g.setContentDescription("Settings"); ((LinearLayout.LayoutParams) g.getLayoutParams()).leftMargin = dp(10);
         ImageView k = icon(dark ? R.drawable.ic_moon : R.drawable.ic_sun, ink, card, 48, 12); k.setContentDescription(dark ? "Dark theme. Tap for light" : "Light theme. Tap for dark"); themeIcon = k; r.addView(press(k, this::flipTheme));
-        r.addView(press(g, () -> go("settings"))); l.addView(r); updateCard(l);
+        r.addView(press(g, () -> go("settings"))); l.addView(r); updateCard(l); LinearLayout t = row(); t.setBackground(round(card, 28)); t.setPadding(dp(5), dp(5), dp(5), dp(5)); tab(t, "Attend", "attend"); tab(t, "Schedule", "schedule"); l.addView(t, wide(8)); if (tab.equals("schedule")) { schedule(l); return; }
 
         LinearLayout hero = card(l, back, 8); hero.setPadding(dp(22), dp(22), dp(22), dp(22));
         text(hero, any ? "Relax, I've got\nyour calls" : "You're on\nyour own", 34, on, big).setLineSpacing(0, 0.95f);
@@ -149,10 +151,76 @@ public class MainActivity extends Activity {
         tile(two, R.drawable.ic_spark, "AI answers", "After " + prefs().getInt("delay", 10) + " seconds", aiOn(), LIME, this::flipAi);
         tile(two, R.drawable.ic_mic, "Recorder", "When nobody answers", recOn(), LILAC, this::flipRec);
 
-        calls = demo ? sample() : CallStore.all(this); if (calls.isEmpty()) { searching = false; query = ""; }
+        calls = taken(); if (calls.isEmpty()) { searching = false; query = ""; }
         l.setClipToPadding(false); bar = column(); bar.setBackgroundColor(bg); bar.setPadding(dp(18), dp(8), dp(18), dp(10)); bar.setClickable(true); LinearLayout.LayoutParams b = wide(20); b.leftMargin = b.rightMargin = -dp(18); l.addView(bar, b); callsBar();
         if (!demo && !Contacts.allowed(this)) pill(l, "Show names and photos from my contacts", card2, ink, this::askContacts);
         rows = column(); l.addView(rows); fillCalls(); final ScrollView v = scroller; v.setOnScrollChangeListener((x, a, c, d, e) -> stick()); l.addOnLayoutChangeListener((x, a, c, d, e, f, m, n, o) -> stick()); v.post(this::room);
+    }
+    private void tab(LinearLayout p, String s, String name) { boolean on = tab.equals(name); TextView t = text(p, s, 15.5f, on ? bg : ink, mid); t.setGravity(Gravity.CENTER); t.setMinHeight(dp(48)); t.setBackground(tap(on ? ink : card, 24)); t.setSelected(on); t.setLayoutParams(grow()); press(t, () -> { if (tab.equals(name)) return; keyboard(false); searching = false; query = ""; tab = name; draw(true); }); }
+    /** Calls Yap answered. The ones it made are on the Schedule tab. */
+    private List<CallStore.Call> taken() { List<CallStore.Call> l = demo ? sample() : CallStore.all(this); l.removeIf(x -> x.kind.equals("out")); return l; }
+
+    // ---- scheduled calls
+    private String nextCall = ""; private boolean planned;
+    private void schedule(LinearLayout l) {
+        List<Plans.Plan> ps = demo ? samplePlans() : Plans.all(this); planned = !ps.isEmpty(); int on = planned ? DARK : ink; LinearLayout hero = card(l, planned ? LILAC : card, 8); hero.setPadding(dp(22), dp(22), dp(22), dp(22));
+        text(hero, planned ? "I'll make\nthe call" : "Someone\nto call?", 34, on, big).setLineSpacing(0, 0.95f); wave = new WaveView(this, 34, on, on); LinearLayout.LayoutParams w = new LinearLayout.LayoutParams(-1, dp(56)); w.topMargin = dp(16); w.bottomMargin = dp(14); hero.addView(wave, w);
+        nextCall = planned ? "Next: " + title(as(ps.get(0))) + ", " + when(ps.get(0).time) : "Pick a person, a time and your message. I call, play it, and record what they say."; status = text(hero, "", 14.5f, on, null); take = pill(hero, "Take over the call", DARK, LILAC, () -> startService(new Intent(this, CallService.class).setAction("takeover")));
+        pill(l, "Schedule a call", ink, bg, () -> { if (!demo && ps.size() >= PlanRule.MOST) { toast("Up to " + PlanRule.MOST + " calls can wait at once"); return; } edit(null); });
+        if (planned) { l.addView(heading("Coming up"), wide(24)); for (Plans.Plan p : ps) planRow(l, p); }
+        List<CallStore.Call> out = demo ? sample() : CallStore.all(this); out.removeIf(x -> !x.kind.equals("out")); if (out.isEmpty()) return;
+        l.addView(heading("Calls I made"), wide(24)); int n = 0; for (CallStore.Call x : out) if (n++ < most) callRow(l, x); if (n > most) pill(l, "Show older calls", card2, ink, () -> { most += 30; draw(false); });
+    }
+    private CallStore.Call as(Plans.Plan p) { CallStore.Call x = new CallStore.Call(); x.number = p.number; x.time = p.time; return x; }  // to show its name and photo
+    private String when(long t) { String day = DateUtils.isToday(t) ? "today" : DateUtils.isToday(t - 86400000) ? "tomorrow" : new SimpleDateFormat("EEE d MMM", Locale.ENGLISH).format(new Date(t)); return day + ", " + new SimpleDateFormat("h:mm a", Locale.ENGLISH).format(new Date(t)); }
+    private void planRow(LinearLayout l, Plans.Plan p) {
+        CallStore.Call x = as(p); LinearLayout k = row(), m = column(); k.setBackground(tap(card, 26)); k.setPadding(dp(14), dp(14), dp(18), dp(14)); k.addView(avatar(x, 52)); m.setPadding(dp(14), 0, 0, 0); k.addView(m, grow());
+        TextView n = text(m, title(x), 17, ink, mid); n.setMaxLines(1); n.setEllipsize(TextUtils.TruncateAt.END); text(m, p.calling ? "Calling now" : when(p.time) + (p.second ? "  ·  second try" : ""), 14.5f, soft, null).setPadding(0, dp(3), 0, 0); l.addView(press(k, () -> { if (!p.calling) edit(p); }), wide(10));
+    }
+    // the page for one scheduled call; d is for draft
+    private long dId, dTime; private String dNumber = ""; private boolean dRetry;
+    private void edit(Plans.Plan p) {
+        Calendar c = Calendar.getInstance(); c.add(Calendar.HOUR_OF_DAY, 1); c.set(Calendar.MINUTE, 0); c.set(Calendar.SECOND, 0); c.set(Calendar.MILLISECOND, 0); dId = p == null ? 0 : p.id; dTime = p == null ? c.getTimeInMillis() : p.time; dNumber = p == null ? "" : p.number; dRetry = p != null && p.retry;
+        if (!demo) { BusyMessage.delete(this, Plans.DRAFT); if (p != null) try { BusyMessage.copy(this, p.file(), Plans.DRAFT); } catch (IOException e) { toast("The message is missing. Record it again"); } } go("plan");
+    }
+    private void plan(boolean slide) {
+        LinearLayout l = screen(slide); top(l, dId == 0 ? "New call" : "Change call");
+        LinearLayout a = card(l, card, 12); named(a, R.drawable.ic_call, LIME, "Who"); EditText n = new EditText(this); n.setInputType(InputType.TYPE_CLASS_PHONE); n.setSingleLine(); n.setFilters(new InputFilter[]{new InputFilter.LengthFilter(24)}); n.setText(dNumber); n.setHint("Phone number"); n.setTextSize(20); n.setTextColor(ink); n.setHintTextColor(soft); n.setBackground(round(card2, 22)); n.setPadding(dp(18), dp(14), dp(18), dp(14)); n.setContentDescription("Phone number"); a.addView(n, wide(12));
+        CallStore.Call x = new CallStore.Call(); x.number = dNumber; TextView known = text(a, "", 15.5f, ink, mid); known.setPadding(dp(4), dp(8), 0, 0); String name = dNumber.isEmpty() ? "" : saved(x); known.setText(name); known.setVisibility(name.isEmpty() ? View.GONE : View.VISIBLE);
+        n.addTextChangedListener(new TextWatcher() { public void beforeTextChanged(CharSequence s, int i, int j, int k) { } public void onTextChanged(CharSequence s, int i, int j, int k) { } public void afterTextChanged(Editable s) { dNumber = s.toString(); known.setVisibility(View.GONE); } });
+        pill(a, "Pick a contact", card2, ink, () -> { if (demo) return; try { startActivityForResult(new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI), 5); } catch (ActivityNotFoundException e) { toast("No contacts app found"); } });
+
+        LinearLayout b = card(l, card, 10); named(b, R.drawable.ic_bell, FUN[2], "When"); LinearLayout r = row(); TextView day = pill(r, "", card2, ink, () -> { }), hour = pill(r, "", card2, ink, () -> { }); day.setLayoutParams(grow()); hour.setLayoutParams(half(10)); b.addView(r, wide(12));
+        Runnable show = () -> { day.setText(new SimpleDateFormat("EEE d MMM", Locale.ENGLISH).format(new Date(dTime))); hour.setText(new SimpleDateFormat("h:mm a", Locale.ENGLISH).format(new Date(dTime))); }; show.run();
+        press(day, () -> { Calendar c = Calendar.getInstance(); c.setTimeInMillis(dTime); DatePickerDialog d = new DatePickerDialog(this, (v, y, m, k) -> { c.set(y, m, k); dTime = c.getTimeInMillis(); show.run(); }, c.get(Calendar.YEAR), c.get(Calendar.MONTH), c.get(Calendar.DAY_OF_MONTH)); d.getDatePicker().setMinDate(System.currentTimeMillis() - 1000); d.show(); });
+        press(hour, () -> { Calendar c = Calendar.getInstance(); c.setTimeInMillis(dTime); new TimePickerDialog(this, (v, k, m) -> { c.set(Calendar.HOUR_OF_DAY, k); c.set(Calendar.MINUTE, m); c.set(Calendar.SECOND, 0); dTime = c.getTimeInMillis(); show.run(); }, c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE), android.text.format.DateFormat.is24HourFormat(this)).show(); });
+        toggle(b, "Try once more", "5 minutes later, if they don't pick up", dRetry, on -> dRetry = on);
+
+        messageCard(l, Plans.DRAFT);
+        pill(l, dId == 0 ? "Schedule it" : "Save changes", ink, bg, () -> keep(false)); pill(l, "Call now", card, ink, () -> keep(true));
+        if (dId != 0) pill(l, "Delete this call", card, warn, () -> new AlertDialog.Builder(this).setMessage("Delete this scheduled call?").setPositiveButton("Delete", (d, w) -> { if (!demo) { Plans.remove(this, dId); CallService.sync(this); } go("home"); }).setNegativeButton("Cancel", null).show());
+        text(l, "Your SIM's call charges apply. Keep the phone on. I can't tell a person from their voicemail. Only call people who won't mind, and never use this for ads.", 14, soft, null).setPadding(dp(4), dp(16), dp(4), 0);
+    }
+    private void keep(boolean now) {
+        if (demo) return; String to = PlanRule.number(dNumber); if (to.isEmpty()) { toast("Type a full phone number, or pick a contact"); return; }
+        if (getSystemService(android.telephony.TelephonyManager.class).isEmergencyNumber(to)) { toast("I can't call emergency numbers"); return; }
+        if (taking != null || reading != null) { toast("Finish your message first"); return; } if (!BusyMessage.has(this, Plans.DRAFT)) { toast("Record or upload your message first"); return; }
+        if (!now && dTime < System.currentTimeMillis() + 30000) { toast("Pick a time that is still to come"); return; } if (now && CallService.onCall) { toast("Wait until the call is over"); return; } if (!setUp()) return;
+        if (!has(Manifest.permission.CALL_PHONE)) {
+            if (prefs().getBoolean("askedCall", false) && !shouldShowRequestPermissionRationale(Manifest.permission.CALL_PHONE)) { toast("Tap Permissions and allow Phone"); startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))); }
+            else { prefs().edit().putBoolean("askedCall", true).apply(); requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, 6); } return;
+        }
+        CallStore.Call x = new CallStore.Call(); x.number = to; busyStop(); busyLook("");
+        new AlertDialog.Builder(this).setTitle("Call " + title(x) + (now ? " now?" : "?")).setMessage((now ? "" : "I'll call " + when(dTime) + ". ") + "When they pick up, I play your message and record the reply.").setPositiveButton(now ? "Call now" : "Schedule", (d, w) -> {
+            for (Plans.Plan q : Plans.all(this)) if (q.id == dId && q.calling) { toast("That call is already being made"); go("home"); return; }
+            Plans.Plan p = new Plans.Plan(); p.id = dId == 0 ? System.currentTimeMillis() : dId; p.number = to; p.retry = dRetry; p.time = now ? System.currentTimeMillis() : dTime; p.warned = now;
+            try { BusyMessage.copy(this, Plans.DRAFT, p.file()); } catch (IOException e) { toast("Could not save your message"); return; }
+            BusyMessage.delete(this, Plans.DRAFT); Plans.put(this, p); CallService.sync(this); if (!now) toast("Scheduled for " + when(p.time)); tab = "schedule"; go("home");
+        }).setNegativeButton("Cancel", null).show();
+    }
+    private void toggle(LinearLayout p, String title, String about, boolean on, java.util.function.Consumer<Boolean> set) {
+        LinearLayout m = row(), t = column(); text(t, title, 16, ink, null); text(t, about, 13.5f, soft, null); m.addView(t, grow()); Switch s = new Switch(this); s.setChecked(on); s.setMinHeight(dp(48)); s.setContentDescription(title); int[][] st = {{android.R.attr.state_checked}, {}};
+        s.setThumbTintList(new ColorStateList(st, new int[]{link, soft})); s.setTrackTintList(new ColorStateList(st, new int[]{(link & 0xFFFFFF) | 0x66000000, (soft & 0xFFFFFF) | 0x44000000})); s.setOnCheckedChangeListener((v, x) -> set.accept(x)); m.addView(s); p.addView(m, wide(4));
     }
     /** Keeps the title, search and filters at the top once the page has scrolled past them. */
     private void stick() { if (bar == null || scroller == null) return; int past = Math.max(0, scroller.getScrollY() - bar.getTop()); bar.setTranslationY(past); bar.setElevation(past > 0 ? dp(6) : 0); }
@@ -241,7 +309,7 @@ public class MainActivity extends Activity {
     private void callRow(LinearLayout l, CallStore.Call x) {
         LinearLayout k = row(), m = column(), a = row(), b = row(); k.setBackground(tap(card, 26)); k.setPadding(dp(14), dp(14), dp(18), dp(14)); k.addView(avatar(x, 52)); m.setPadding(dp(14), 0, 0, 0); k.addView(m, grow());
         TextView n = text(a, title(x), 17, ink, mid); n.setLayoutParams(grow()); n.setMaxLines(1); n.setEllipsize(TextUtils.TruncateAt.END); text(a, ago(x), 12.5f, soft, null).setPadding(dp(8), 0, 0, 0); m.addView(a);
-        ImageView i = icon(x.kind.equals("voicemail") ? R.drawable.ic_mic : R.drawable.ic_spark, x.kind.equals("voicemail") ? (dark ? LILAC : 0xFF6A4FD0) : link, 0, 16, 0); i.setContentDescription(x.kind.equals("voicemail") ? "Recorder" : "AI"); b.addView(i);
+        boolean out = x.kind.equals("out"); ImageView i = icon(out ? R.drawable.ic_call : x.kind.equals("voicemail") ? R.drawable.ic_mic : R.drawable.ic_spark, x.kind.equals("voicemail") ? (dark ? LILAC : 0xFF6A4FD0) : link, 0, 16, 0); i.setContentDescription(out ? "Scheduled call" : x.kind.equals("voicemail") ? "Recorder" : "AI"); b.addView(i);
         TextView s = text(b, summary(x), 14.5f, x.seen ? soft : ink, null); s.setLayoutParams(grow()); s.setPadding(dp(7), 0, 0, 0); s.setMaxLines(1); s.setEllipsize(TextUtils.TruncateAt.END);
         if (!x.seen) { View d = new View(this); d.setBackground(round(dark ? LIME : 0xFF6A4FD0, 5)); d.setContentDescription("New"); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(10), dp(10)); p.leftMargin = dp(10); b.addView(d, p); }
         LinearLayout.LayoutParams q = wide(3); m.addView(b, q); l.addView(press(k, () -> { openCall = x.time; if (!demo && !x.seen) CallStore.seen(this, x.time); go("call"); }), wide(10));
@@ -272,9 +340,10 @@ public class MainActivity extends Activity {
             final WaveView t = track; new Thread(() -> { float[] k = peaks(x, t.bars()); h.post(() -> t.peaks(k)); }).start();
         } else { LinearLayout c = card(l, LIME, 20); text(c, "The gist", 14, DARK, mid); TextView s = text(c, summary(x), 21, DARK, mid); s.setPadding(0, dp(4), 0, 0); s.setTextIsSelectable(true); }
 
+        if (x.kind.equals("out") && !x.recording.isEmpty()) text(l, x.note, 16, ink, mid).setPadding(dp(4), dp(14), dp(4), 0);
         if (!x.recording.isEmpty()) pill(l, "Share recording", card, ink, () -> { if (demo) return; if (getFileStreamPath(x.recording).isFile()) startActivity(ShareProvider.intent(this, x.recording)); else toast("This recording is gone"); });
         LinearLayout act = row(); boolean can = !x.number.isEmpty();
-        if (can) { TextView c = pill(act, "Call back", ink, bg, () -> startActivity(new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", x.number, null)))); c.setLayoutParams(grow()); }
+        if (can) { TextView c = pill(act, x.kind.equals("out") ? "Call" : "Call back", ink, bg, () -> startActivity(new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", x.number, null)))); c.setLayoutParams(grow()); }
         TextView d = pill(act, "Delete", card, warn, () -> new AlertDialog.Builder(this).setMessage(x.recording.isEmpty() ? "Delete this call?" : "Delete this call and its recording?").setPositiveButton("Delete", (a, z) -> { if (!demo) CallStore.delete(this, x.time); go("home"); }).setNegativeButton("Cancel", null).show());
         LinearLayout.LayoutParams dl = grow(); if (can) dl.leftMargin = dp(10); d.setLayoutParams(dl); l.addView(act, wide(12));
 
@@ -323,18 +392,19 @@ public class MainActivity extends Activity {
         SeekBar s = new SeekBar(this); s.setMax(high - low); s.setProgress(prefs().getInt(key, normal) - low); s.setProgressTintList(ColorStateList.valueOf(link)); s.setThumbTintList(ColorStateList.valueOf(link)); s.setProgressBackgroundTintList(ColorStateList.valueOf(soft)); s.setMinimumHeight(dp(48)); s.setPadding(dp(12), dp(14), dp(12), dp(14)); s.setContentDescription(title + (unit.equals(" s") ? ", seconds" : ", minutes")); p.addView(s, wide(0));
         s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() { public void onProgressChanged(SeekBar b, int n, boolean user) { v.setText(low + n + unit); if (user && !demo) prefs().edit().putInt(key, low + n).apply(); } public void onStartTrackingTouch(SeekBar b) { } public void onStopTrackingTouch(SeekBar b) { } });
     }
-    // the recorder's busy message
+    // your own messages: the recorder's busy message, or the one for a scheduled call. message is the file
+    private String message = BusyMessage.OWN;
     private BusyMessage taking, trying, reading; private TextView busyText, busyRec, busyPlay, busyUp, busyBack;
-    private void busyCard(LinearLayout l) {
-        LinearLayout c = card(l, card, 10); named(c, R.drawable.ic_mic, LILAC, "Recorder's busy message"); text(c, "Played before the recorder starts. Say that you're busy, and that their message will be recorded. Record it here or upload a sound file, up to " + BusyMessage.MAX_S + " seconds. I add the beep.", 13.5f, soft, null).setPadding(0, dp(10), 0, 0);
+    private void messageCard(LinearLayout l, String file) {
+        message = file; boolean own = file.equals(BusyMessage.OWN); LinearLayout c = card(l, card, 10); named(c, R.drawable.ic_mic, LILAC, own ? "Recorder's busy message" : "Your message"); text(c, !own ? "Played when they pick up. Say who you are, and that the call is recorded. Record it here or upload a sound file, up to " + BusyMessage.MAX_S + " seconds. I add a beep, then record the reply." : "Played before the recorder starts. Say that you're busy, and that their message will be recorded. Record it here or upload a sound file, up to " + BusyMessage.MAX_S + " seconds. I add the beep.", 13.5f, soft, null).setPadding(0, dp(10), 0, 0);
         busyText = text(c, "", 15.5f, ink, mid); busyText.setPadding(0, dp(12), 0, 0); LinearLayout r = row(); busyRec = pill(r, "", ink, bg, this::busyRecord); busyRec.setLayoutParams(grow()); busyPlay = pill(r, "", card2, ink, this::busyTry); LinearLayout.LayoutParams p = grow(); p.leftMargin = dp(10); busyPlay.setLayoutParams(p); c.addView(r, wide(12));
         busyUp = pill(c, "Upload a file", card2, ink, this::busyUpload);
-        busyBack = pill(c, "Use Yap's voice", card2, ink, () -> new AlertDialog.Builder(this).setMessage("Delete your message and use Yap's voice?").setPositiveButton("Delete", (d, w) -> { busyStop(); if (!demo) BusyMessage.useDefault(this); busyLook(""); }).setNegativeButton("Cancel", null).show()); busyLook("");
+        busyBack = pill(c, "Use Yap's voice", card2, ink, () -> new AlertDialog.Builder(this).setMessage("Delete your message and use Yap's voice?").setPositiveButton("Delete", (d, w) -> { busyStop(); if (!demo) BusyMessage.delete(this, BusyMessage.OWN); busyLook(""); }).setNegativeButton("Cancel", null).show()); busyLook("");
     }
     private void busyLook(String problem) {
-        if (busyText == null) return; boolean own = !demo && BusyMessage.own(this);
-        busyText.setText(taking != null ? "Recording " + time(taking.seconds()) + ". Up to " + BusyMessage.MAX_S + " seconds" : reading != null ? "Reading your file" : !problem.isEmpty() ? problem : own ? "Now playing to callers: your own message" : "Now playing to callers: Yap's voice, in Tamil");
-        busyRec.setText(taking != null ? "Stop" : own ? "Record new" : "Record"); busyPlay.setText(trying != null ? "Stop" : "Play"); boolean busy = taking != null || reading != null; busyRec.setAlpha(reading != null ? 0.4f : 1); busyPlay.setAlpha(busy ? 0.4f : 1); busyUp.setAlpha(busy ? 0.4f : 1); busyBack.setVisibility(own && !busy ? View.VISIBLE : View.GONE);
+        if (busyText == null) return; boolean own = !demo && BusyMessage.has(this, message), busyOne = message.equals(BusyMessage.OWN);
+        busyText.setText(taking != null ? "Recording " + time(taking.seconds()) + ". Up to " + BusyMessage.MAX_S + " seconds" : reading != null ? "Reading your file" : !problem.isEmpty() ? problem : !busyOne ? own ? "Your message is ready" : "No message yet" : own ? "Now playing to callers: your own message" : "Now playing to callers: Yap's voice, in Tamil");
+        busyRec.setText(taking != null ? "Stop" : own ? "Record new" : "Record"); busyPlay.setText(trying != null ? "Stop" : "Play"); boolean busy = taking != null || reading != null; busyRec.setAlpha(reading != null ? 0.4f : 1); busyPlay.setAlpha(busy ? 0.4f : 1); busyUp.setAlpha(busy ? 0.4f : 1); busyBack.setVisibility(busyOne && own && !busy ? View.VISIBLE : View.GONE);
     }
     private void busyStop() { if (taking != null) taking.cancel(); if (trying != null) trying.cancel(); if (reading != null) reading.cancel(); taking = trying = reading = null; }
     private void busyRecord() {
@@ -344,18 +414,22 @@ public class MainActivity extends Activity {
             if (prefs().getBoolean("askedMic", false) && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) { toast("Tap Permissions and allow the microphone"); startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))); }
             else { prefs().edit().putBoolean("askedMic", true).apply(); requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 3); } return;
         }
-        busyStop(); final BusyMessage[] m = new BusyMessage[1]; m[0] = BusyMessage.record(this, problem -> { if (taking != m[0]) return; taking = null; busyLook(problem); if (problem.isEmpty()) toast("Saved. Tap Play to hear it"); }); taking = m[0]; busyLook("");
+        busyStop(); final BusyMessage[] m = new BusyMessage[1]; m[0] = BusyMessage.record(this, message, problem -> { if (taking != m[0]) return; taking = null; busyLook(problem); if (problem.isEmpty()) toast("Saved. Tap Play to hear it"); }); taking = m[0]; busyLook("");
     }
-    private void busyTry() { if (taking != null || reading != null) return; if (trying != null) { busyStop(); busyLook(""); return; } if (CallService.onCall) { toast("Wait until the call is over"); return; } trying = BusyMessage.preview(this, () -> { trying = null; busyLook(""); }); busyLook(""); }
+    private void busyTry() { if (taking != null || reading != null) return; if (trying != null) { busyStop(); busyLook(""); return; } if (CallService.onCall) { toast("Wait until the call is over"); return; } if (!message.equals(BusyMessage.OWN) && !BusyMessage.has(this, message)) { toast("Record or upload your message first"); return; } trying = BusyMessage.preview(this, message, () -> { trying = null; busyLook(""); }); busyLook(""); }
 
+    private void picked(Uri u) {  // Android lets Yap read just this one number, even without the contacts permission
+        try (android.database.Cursor q = getContentResolver().query(u, new String[]{ContactsContract.CommonDataKinds.Phone.NUMBER}, null, null, null)) { if (q != null && q.moveToFirst() && q.getString(0) != null) { dNumber = q.getString(0); draw(false); return; } } catch (RuntimeException e) { }
+        toast("I couldn't read that number. Type it instead");
+    }
     private void busyUpload() {
         if (taking != null || reading != null || demo) return; busyStop(); busyLook("");
         try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "application/ogg"}), 4); }
         catch (ActivityNotFoundException e) { toast("No file picker found"); }
     }
     @Override protected void onActivityResult(int c, int r, Intent i) {
-        super.onActivityResult(c, r, i); if (c != 4 || r != RESULT_OK || i == null || i.getData() == null || demo) return;
-        busyStop(); final BusyMessage[] m = new BusyMessage[1]; m[0] = BusyMessage.upload(this, i.getData(), problem -> { if (reading != m[0]) return; reading = null; busyLook(problem); if (problem.isEmpty()) toast("Saved. Tap Play to hear it"); }); reading = m[0]; busyLook("");
+        super.onActivityResult(c, r, i); if (c == 5 && r == RESULT_OK && i != null && i.getData() != null && page.equals("plan")) { picked(i.getData()); return; } if (c != 4 || r != RESULT_OK || i == null || i.getData() == null || demo) return;
+        busyStop(); final BusyMessage[] m = new BusyMessage[1]; m[0] = BusyMessage.upload(this, message, i.getData(), problem -> { if (reading != m[0]) return; reading = null; busyLook(problem); if (problem.isEmpty()) toast("Saved. Tap Play to hear it"); }); reading = m[0]; busyLook("");
     }
 
     private String savedKey() { return demo ? "made-up-key-for-screenshots" : prefs().getString("key", ""); }
@@ -384,7 +458,7 @@ public class MainActivity extends Activity {
     private void flipTheme() {
         if (changing) return; UiModeManager m = getSystemService(UiModeManager.class); int want = dark ? UiModeManager.MODE_NIGHT_NO : UiModeManager.MODE_NIGHT_YES; recolour(themeIcon); m.setApplicationNightMode(m.getNightMode() == want ? UiModeManager.MODE_NIGHT_AUTO : want);
     }
-    @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putString("page", page); b.putLong("call", openCall); b.putInt("at", scroller == null ? 0 : scroller.getScrollY()); b.putBoolean("demo", demo); }
+    @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putString("page", page); b.putLong("call", openCall); b.putString("tab", tab); b.putLong("dId", dId); b.putLong("dTime", dTime); b.putString("dNumber", dNumber); b.putBoolean("dRetry", dRetry); b.putInt("at", scroller == null ? 0 : scroller.getScrollY()); b.putBoolean("demo", demo); }
     private void section(LinearLayout l, String title, String about) { LinearLayout h = column(); h.setPadding(dp(6), 0, dp(6), 0); TextView t = text(h, title, 23, ink, big); t.setAccessibilityHeading(true); if (about != null) text(h, about, 14, soft, null).setPadding(0, dp(2), 0, 0); l.addView(h, wide(34)); }
     private void named(LinearLayout c, int ic, int color, String title) { LinearLayout r = row(); r.addView(icon(ic, DARK, color, 36, 9)); text(r, title, 18, ink, mid).setPadding(dp(12), 0, 0, 0); c.addView(r); }
     private void rule(LinearLayout c) { View v = new View(this); v.setBackgroundColor(card2); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))); p.topMargin = dp(8); p.bottomMargin = dp(4); c.addView(v, p); }
@@ -405,14 +479,13 @@ public class MainActivity extends Activity {
         section(l, "Answering", "When I pick up, and for how long."); LinearLayout t = card(l, card, 12); t.setPadding(dp(20), dp(8), dp(20), dp(14));
         slider(t, "AI answers after", "delay", 3, 25, 10, " s"); rule(t); slider(t, "Recorder answers after", "recordDelay", 5, 30, 20, " s"); text(t, "Only when the AI is off.", 13.5f, soft, null); rule(t);
         slider(t, "Longest call", "longest", 1, 14, 4, " min"); text(t, "The AI says goodbye when time is nearly up.", 13.5f, soft, null); rule(t);
-        LinearLayout m = row(), mt = column(); text(mt, "Mute my mic", 16, ink, null); text(mt, "While I'm on a call", 13.5f, soft, null); m.addView(mt, grow()); Switch s = new Switch(this); s.setChecked(prefs().getBoolean("mute", true)); s.setMinHeight(dp(48)); s.setContentDescription("Mute my mic"); int[][] st = {{android.R.attr.state_checked}, {}};
-        s.setThumbTintList(new ColorStateList(st, new int[]{link, soft})); s.setTrackTintList(new ColorStateList(st, new int[]{(link & 0xFFFFFF) | 0x66000000, (soft & 0xFFFFFF) | 0x44000000})); s.setOnCheckedChangeListener((v, on) -> { if (!demo) prefs().edit().putBoolean("mute", on).apply(); }); m.addView(s); t.addView(m, wide(4));
+        toggle(t, "Mute my mic", "While I'm on a call", prefs().getBoolean("mute", true), on -> { if (!demo) prefs().edit().putBoolean("mute", on).apply(); });
 
         section(l, "What callers hear", null); LinearLayout y = card(l, card, 12); named(y, R.drawable.ic_spark, LIME, "AI's greeting"); text(y, "My first words to every caller, in Tamil or English. Tell people they are talking to an AI.", 13.5f, soft, null).setPadding(0, dp(10), 0, 0); String normal = Gemini.greeting(CallService.owner(this)), mine = demo ? "" : CallService.words(this);
         EditText words = new EditText(this); words.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES); words.setFilters(new InputFilter[]{new InputFilter.LengthFilter(400)}); words.setText(mine.isEmpty() ? normal : mine); words.setTextSize(16); words.setTextColor(ink); words.setGravity(Gravity.TOP); words.setBackground(round(card2, 22)); words.setPadding(dp(18), dp(14), dp(18), dp(14)); words.setContentDescription("Greeting"); y.addView(words, wide(12));
         LinearLayout yb = row(); pill(yb, "Save words", ink, bg, () -> { String v = words.getText().toString().trim().replaceAll("\\s+", " "); if (v.isEmpty()) { toast("Write something first"); return; } if (demo) return; SharedPreferences.Editor d = prefs().edit(); if (v.equals(normal)) d.remove("words"); else d.putString("words", v); d.apply(); toast("Saved. I'll say this from the next call"); }).setLayoutParams(grow());
         TextView un = pill(yb, "Use default", card2, ink, () -> { words.setText(normal); if (!demo) prefs().edit().remove("words").apply(); toast("Back to the default"); }); LinearLayout.LayoutParams up = grow(); up.leftMargin = dp(10); un.setLayoutParams(up); y.addView(yb, wide(12));
-        busyCard(l);
+        messageCard(l, BusyMessage.OWN);
         
         section(l, "AI brain", "I use Google Gemini to talk. A free key gives about 20 calls a day."); LinearLayout g = card(l, card, 12), kt = row(); text(kt, "Gemini key", 16, ink, mid); ImageView info = icon(R.drawable.ic_info, link, 0, 48, 13); info.setBackground(tap(card, 24)); info.setContentDescription("How to get a Gemini key"); kt.addView(press(info, this::keyHelp)); g.addView(kt); EditText k = keyField(g, card2);
         LinearLayout b = row(); TextView save = pill(b, "Save key", ink, bg, () -> { String v = k.getText().toString().trim(); if (v.isEmpty()) { toast("Paste a key first"); return; } if (demo) return; prefs().edit().putString("key", v).apply(); toast("Saved"); draw(false); }); save.setLayoutParams(grow()); TextView tst = pill(b, "Test it", card2, ink, this::testGemini); LinearLayout.LayoutParams p = grow(); p.leftMargin = dp(10); tst.setLayoutParams(p); g.addView(b, wide(12));
@@ -436,6 +509,7 @@ public class MainActivity extends Activity {
         point(l, "3", FUN[2], "Or the recorder does", "If the AI can't answer, or after " + rec + " seconds if the AI is off. It says you're busy, records, and hangs up when the caller goes quiet.", null);
         point(l, "4", FUN[3], "You get the gist", "The number, the chat and any recording show up on the home screen.", null);
         point(l, "5", FUN[4], "Two callers at once", "The second one hears ringing. When the first call ends, I take a recording from them, or the AI answers if the recorder is off.", null);
+        point(l, "6", FUN[5], "I can call for you", "In the Schedule tab, pick a person, a time and your message. I play it when they pick up, record the reply, and hang up.", null);
         l.addView(heading("Your privacy"), wide(26)); LinearLayout y = card(l, card, 10);
         text(y, "Calls and recordings are saved only on this phone, until you delete them. Uninstalling Yap deletes them too. If you share a recording, the app you pick gets a copy.", 15.5f, ink, null);
         text(y, "When the AI answers, the call's sound goes to Google Gemini. With a free key, Google may use it, and staff may review it. The recorder sends nothing.", 15.5f, ink, null).setPadding(0, dp(12), 0, 0);
@@ -553,14 +627,15 @@ public class MainActivity extends Activity {
         }
     }
 
-    // Made-up calls for checking the screens: adb shell am start -n com.hari.receptionist/.MainActivity --ez demo true [--ei step 0-6 [--ez wifi true --ez pair true] | --ei call 0-2 | --es page settings | --ez many true | --ez update true | --es find WORD]
+    // Made-up calls for checking the screens: adb shell am start -n com.hari.receptionist/.MainActivity --ez demo true [--ei step 0-6 [--ez wifi true --ez pair true] | --ei call 0-4 | --es page settings|plan | --es tab schedule | --ez many true | --ez update true | --es find WORD]
     private void demoPage(Intent i) {
-        page = i.hasExtra("step") ? "welcome" : i.hasExtra("call") ? "call" : "settings".equals(i.getStringExtra("page")) || "about".equals(i.getStringExtra("page")) ? i.getStringExtra("page") : "home"; most = 30; many = i.getBooleanExtra("many", false); demoUpdate = i.getBooleanExtra("update", false); query = i.hasExtra("find") ? i.getStringExtra("find") : ""; searching = !query.isEmpty(); step = i.getIntExtra("step", 0); demoWifi = i.getBooleanExtra("wifi", false); demoPair = i.getBooleanExtra("pair", false); openCall = sample().get(i.getIntExtra("call", 0)).time;
+        page = i.hasExtra("step") ? "welcome" : i.hasExtra("call") ? "call" : Arrays.asList("settings", "about", "plan").contains(i.getStringExtra("page")) ? i.getStringExtra("page") : "home"; tab = "schedule".equals(i.getStringExtra("tab")) ? "schedule" : "attend"; Plans.Plan p = samplePlans().get(0); dId = p.id; dTime = p.time; dNumber = p.number; dRetry = true; most = 30; many = i.getBooleanExtra("many", false); demoUpdate = i.getBooleanExtra("update", false); query = i.hasExtra("find") ? i.getStringExtra("find") : ""; searching = !query.isEmpty(); step = i.getIntExtra("step", 0); demoWifi = i.getBooleanExtra("wifi", false); demoPair = i.getBooleanExtra("pair", false); openCall = sample().get(i.getIntExtra("call", 0)).time;
     }
+    private List<Plans.Plan> samplePlans() { Plans.Plan a = new Plans.Plan(), b = new Plans.Plan(); long now = System.currentTimeMillis() / 3600000 * 3600000; a.id = 1; a.time = now + 86400000; a.number = "+91 00000 00002"; b.id = 2; b.time = now + 3 * 86400000L; b.number = "+91 00000 00001"; b.second = true; return new ArrayList<>(Arrays.asList(a, b)); }
     private List<CallStore.Call> sample() {
         CallStore.Call a = new CallStore.Call(), b = new CallStore.Call(), c = new CallStore.Call(); long now = System.currentTimeMillis() / 3600000 * 3600000; a.time = now - 7200000; a.number = "+91 00000 00001"; a.name = "Kumar"; a.note = "Meeting tomorrow at 10 AM."; a.seconds = 42;
         a.say("ai", "வணக்கம்! நான் ஹரியின் AI உதவியாளர். உங்கள் செய்தியைச் சொல்லுங்கள்."); a.say("caller", "நான் குமார் பேசுறேன். நாளைக்கு காலை 10 மணிக்கு மீட்டிங் இருக்கு."); a.say("ai", "சரி குமார், ஹரியிடம் சொல்கிறேன்.");
-        b.time = now - 18000000; b.number = "+91 00000 00002"; b.kind = "voicemail"; b.recording = "none.wav"; b.seconds = 17; b.seen = true; c.time = now - 90000000; c.number = "+91 00000 00003"; c.note = "Courier is at the gate."; c.name = "Delivery"; c.seconds = 23; c.seen = true; List<CallStore.Call> l = new ArrayList<>(Arrays.asList(a, b, c));
+        b.time = now - 18000000; b.number = "+91 00000 00002"; b.kind = "voicemail"; b.recording = "none.wav"; b.seconds = 17; b.seen = true; c.time = now - 90000000; c.number = "+91 00000 00003"; c.note = "Courier is at the gate."; c.name = "Delivery"; c.seconds = 23; c.seen = true; CallStore.Call o1 = new CallStore.Call(), o2 = new CallStore.Call(); o1.kind = o2.kind = "out"; o1.time = now - 10800000; o1.number = a.number; o1.recording = "none.wav"; o1.seconds = 24; o1.note = "Your message was played, and they replied"; o2.time = now - 97200000; o2.number = c.number; o2.note = "Didn't pick up"; o2.seen = true; List<CallStore.Call> l = new ArrayList<>(Arrays.asList(a, b, c, o1, o2));
         for (int i = 1; many && i < 14; i++) { CallStore.Call o = i % 3 == 0 ? a : i % 3 == 1 ? b : c, n = new CallStore.Call(); n.time = o.time - i * 86400000L; n.number = o.number; n.kind = o.kind; n.name = o.name; n.note = o.note; n.recording = o.recording; n.seconds = o.seconds; n.lines = o.lines; n.seen = true; l.add(n); } return l;
     }
 }

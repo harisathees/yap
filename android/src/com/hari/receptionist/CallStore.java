@@ -10,7 +10,7 @@ import org.json.*;
 /** Call history in the app's private storage. */
 class CallStore {
     static class Call {
-        long time; String number = "", kind = "ai", name = "", note = "", recording = ""; int seconds; boolean seen; JSONArray lines = new JSONArray();  // lines: [who, text], who = "caller" or "ai"
+        long time; String number = "", kind = "ai" /* or voicemail; out for a scheduled call; old */, name = "", note = "", recording = ""; int seconds; boolean seen; JSONArray lines = new JSONArray();  // lines: [who, text], who = "caller" or "ai"
         JSONObject json() throws JSONException {
             return new JSONObject().put("time", time).put("number", number).put("kind", kind).put("name", name).put("note", note).put("recording", recording).put("seconds", seconds).put("seen", seen).put("lines", lines);
         }
@@ -49,9 +49,9 @@ class CallStore {
     /** Puts recordings back in the list if the app was killed while making them. */
     static synchronized void recover(Context c) {
         List<Call> l = all(c); Set<String> known = new HashSet<>(); for (Call x : l) known.add(x.recording); boolean found = false; File[] files = c.getFilesDir().listFiles();
-        for (File f : files == null ? new File[0] : files) if (f.getName().matches("rec-\\d+\\.wav") && !known.contains(f.getName())) try {
+        for (File f : files == null ? new File[0] : files) if (f.getName().matches("(rec|out)-\\d+\\.wav") && !known.contains(f.getName())) try {
             int s = Recorder.repair(f); if (s < 1) { f.delete(); continue; }
-            Call x = new Call(); x.time = Long.parseLong(f.getName().replaceAll("\\D", "")); x.kind = "voicemail"; x.recording = f.getName(); x.seconds = s; l.add(x); found = true;
+            Call x = new Call(); x.time = Long.parseLong(f.getName().replaceAll("\\D", "")); x.kind = f.getName().startsWith("out") ? "out" : "voicemail"; x.recording = f.getName(); x.seconds = s; l.add(x); found = true;
         } catch (IOException e) { }
         if (found) { l.sort((a, b) -> Long.compare(b.time, a.time)); write(c, l); }
     }
