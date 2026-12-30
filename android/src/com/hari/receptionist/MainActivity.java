@@ -324,20 +324,21 @@ public class MainActivity extends Activity {
         s.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() { public void onProgressChanged(SeekBar b, int n, boolean user) { v.setText(low + n + unit); if (user && !demo) prefs().edit().putInt(key, low + n).apply(); } public void onStartTrackingTouch(SeekBar b) { } public void onStopTrackingTouch(SeekBar b) { } });
     }
     // the recorder's busy message
-    private BusyMessage taking, trying; private TextView busyText, busyRec, busyPlay, busyBack;
+    private BusyMessage taking, trying, reading; private TextView busyText, busyRec, busyPlay, busyUp, busyBack;
     private void busyCard(LinearLayout l) {
-        LinearLayout c = card(l, card, 10); named(c, R.drawable.ic_mic, LILAC, "Recorder's busy message"); text(c, "Played before the recorder starts. Say that you're busy, and that their message will be recorded. I add the beep.", 13.5f, soft, null).setPadding(0, dp(10), 0, 0);
+        LinearLayout c = card(l, card, 10); named(c, R.drawable.ic_mic, LILAC, "Recorder's busy message"); text(c, "Played before the recorder starts. Say that you're busy, and that their message will be recorded. Record it here or upload a sound file, up to " + BusyMessage.MAX_S + " seconds. I add the beep.", 13.5f, soft, null).setPadding(0, dp(10), 0, 0);
         busyText = text(c, "", 15.5f, ink, mid); busyText.setPadding(0, dp(12), 0, 0); LinearLayout r = row(); busyRec = pill(r, "", ink, bg, this::busyRecord); busyRec.setLayoutParams(grow()); busyPlay = pill(r, "", card2, ink, this::busyTry); LinearLayout.LayoutParams p = grow(); p.leftMargin = dp(10); busyPlay.setLayoutParams(p); c.addView(r, wide(12));
-        busyBack = pill(c, "Use Yap's voice", card2, ink, () -> new AlertDialog.Builder(this).setMessage("Delete your recording and use Yap's voice?").setPositiveButton("Delete", (d, w) -> { busyStop(); if (!demo) BusyMessage.useDefault(this); busyLook(""); }).setNegativeButton("Cancel", null).show()); busyLook("");
+        busyUp = pill(c, "Upload a file", card2, ink, this::busyUpload);
+        busyBack = pill(c, "Use Yap's voice", card2, ink, () -> new AlertDialog.Builder(this).setMessage("Delete your message and use Yap's voice?").setPositiveButton("Delete", (d, w) -> { busyStop(); if (!demo) BusyMessage.useDefault(this); busyLook(""); }).setNegativeButton("Cancel", null).show()); busyLook("");
     }
     private void busyLook(String problem) {
         if (busyText == null) return; boolean own = !demo && BusyMessage.own(this);
-        busyText.setText(taking != null ? "Recording " + time(taking.seconds()) + ". Up to " + BusyMessage.MAX_S + " seconds" : !problem.isEmpty() ? problem : own ? "Now playing to callers: your voice" : "Now playing to callers: Yap's voice, in Tamil");
-        busyRec.setText(taking != null ? "Stop" : own ? "Record again" : "Record"); busyPlay.setText(trying != null ? "Stop" : "Play"); busyPlay.setAlpha(taking != null ? 0.4f : 1); busyBack.setVisibility(own && taking == null ? View.VISIBLE : View.GONE);
+        busyText.setText(taking != null ? "Recording " + time(taking.seconds()) + ". Up to " + BusyMessage.MAX_S + " seconds" : reading != null ? "Reading your file" : !problem.isEmpty() ? problem : own ? "Now playing to callers: your own message" : "Now playing to callers: Yap's voice, in Tamil");
+        busyRec.setText(taking != null ? "Stop" : own ? "Record new" : "Record"); busyPlay.setText(trying != null ? "Stop" : "Play"); boolean busy = taking != null || reading != null; busyRec.setAlpha(reading != null ? 0.4f : 1); busyPlay.setAlpha(busy ? 0.4f : 1); busyUp.setAlpha(busy ? 0.4f : 1); busyBack.setVisibility(own && !busy ? View.VISIBLE : View.GONE);
     }
-    private void busyStop() { if (taking != null) taking.cancel(); if (trying != null) trying.cancel(); taking = trying = null; }
+    private void busyStop() { if (taking != null) taking.cancel(); if (trying != null) trying.cancel(); if (reading != null) reading.cancel(); taking = trying = reading = null; }
     private void busyRecord() {
-        if (taking != null) { taking.stop(); return; } if (demo) return;
+        if (taking != null) { taking.stop(); return; } if (demo || reading != null) return;
         if (CallService.onCall) { toast("Wait until the call is over"); return; }
         if (!has(Manifest.permission.RECORD_AUDIO)) {
             if (prefs().getBoolean("askedMic", false) && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) { toast("Tap Permissions and allow the microphone"); startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null))); }
@@ -345,7 +346,17 @@ public class MainActivity extends Activity {
         }
         busyStop(); final BusyMessage[] m = new BusyMessage[1]; m[0] = BusyMessage.record(this, problem -> { if (taking != m[0]) return; taking = null; busyLook(problem); if (problem.isEmpty()) toast("Saved. Tap Play to hear it"); }); taking = m[0]; busyLook("");
     }
-    private void busyTry() { if (taking != null) return; if (trying != null) { busyStop(); busyLook(""); return; } if (CallService.onCall) { toast("Wait until the call is over"); return; } trying = BusyMessage.preview(this, () -> { trying = null; busyLook(""); }); busyLook(""); }
+    private void busyTry() { if (taking != null || reading != null) return; if (trying != null) { busyStop(); busyLook(""); return; } if (CallService.onCall) { toast("Wait until the call is over"); return; } trying = BusyMessage.preview(this, () -> { trying = null; busyLook(""); }); busyLook(""); }
+
+    private void busyUpload() {
+        if (taking != null || reading != null || demo) return; busyStop(); busyLook("");
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"audio/*", "application/ogg"}), 4); }
+        catch (ActivityNotFoundException e) { toast("No file picker found"); }
+    }
+    @Override protected void onActivityResult(int c, int r, Intent i) {
+        super.onActivityResult(c, r, i); if (c != 4 || r != RESULT_OK || i == null || i.getData() == null || demo) return;
+        busyStop(); final BusyMessage[] m = new BusyMessage[1]; m[0] = BusyMessage.upload(this, i.getData(), problem -> { if (reading != m[0]) return; reading = null; busyLook(problem); if (problem.isEmpty()) toast("Saved. Tap Play to hear it"); }); reading = m[0]; busyLook("");
+    }
 
     private String savedKey() { return demo ? "made-up-key-for-screenshots" : prefs().getString("key", ""); }
     /** Shows the saved key as dots; the eye reveals it. While it is visible, screenshots and screen sharing are blocked. */
@@ -494,11 +505,15 @@ public class MainActivity extends Activity {
         ScrollView s = new ScrollView(this); s.setVerticalScrollBarEnabled(false); l.setPadding(dp(20), dp(8), dp(20), dp(24)); s.addView(l); page.addView(s, new LinearLayout.LayoutParams(-1, 0, 1)); foot.setPadding(dp(20), 0, dp(20), dp(18)); page.addView(foot); setContentView(page); if (slide) { l.setAlpha(0); l.setTranslationX(dp(28)); l.animate().alpha(1).translationX(0).setDuration(240); }
         if (step > 0) { ImageView b = icon(R.drawable.ic_back, ink, card, 48, 12); b.setContentDescription("Back"); l.addView(press(b, this::onBackPressed)); }
         String[] titles = {"Never miss\na call again", "What's\nyour name?", "Let me handle\nyour calls", "Keep me\nawake", "Connect\ncall audio", "Give me\na brain", "How should\nI help?"};
-        String[] abouts = {"Can't pick up? I answer, chat in Tamil or English, and take the message.", "I use it here, and when callers ask who they reached.", "Android asks about each one. Here is why I need them.", "Phones close apps to save battery. If that happens, I can't answer.", "Android keeps call audio locked. This one-time step lets me hear the caller and talk back.", "I use Google Gemini to talk. The key is free, and stays on this phone.", "You can change these any time."};
+        String[] abouts = {"Can't pick up? I answer, chat in Tamil or English, and take the message.", "I say it when I greet callers, so they know they reached you.", "Android asks about each one. Here is why I need them.", "Phones close apps to save battery. If that happens, I can't answer.", "Android keeps call audio locked. This one-time step lets me hear the caller and talk back.", "I use Google Gemini to talk. The key is free, and stays on this phone.", "You can change these any time."};
         if (step == 0) { LinearLayout hero = card(l, LIME, 14); hero.setPadding(dp(24), dp(26), dp(24), dp(26)); text(hero, titles[0], 42, DARK, big).setLineSpacing(0, 0.92f); WaveView w = new WaveView(this, 34, DARK, DARK); w.mode(WaveView.BUSY); LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(84)); p.topMargin = dp(22); p.bottomMargin = dp(18); hero.addView(w, p); text(hero, abouts[0], 17, DARK, null); }
         else { TextView t = text(l, titles[step], 38, ink, big); t.setLineSpacing(0, 0.94f); t.setPadding(0, dp(18), 0, dp(8)); text(l, abouts[step], 16.5f, soft, null).setPadding(0, 0, 0, dp(10)); }
         Runnable next = () -> toStep(step + 1); boolean ready = Starter.ready(this) && !demo;
-        if (step == 0) { point(l, "1", FUN[0], "AI answers", "It talks to the caller and writes you a note.", null); point(l, "2", FUN[1], "Recorder as backup", "Takes a voice message when nobody answers.", null); point(l, "3", FUN[2], "You're in charge", "Turn each one on or off with a tap.", null); pill(foot, "Let's go", ink, bg, next); }
+        if (step == 0) {
+            LinearLayout safe = card(l, card, 12); named(safe, R.drawable.ic_lock, LILAC, "Your data stays on this phone"); text(safe, "Your name, calls, notes and recordings are saved only here. No account, no Yap server, no tracking.", 15, ink, null).setPadding(0, dp(12), 0, 0);
+            text(safe, "One exception: when the AI answers, the call's sound and your name go to Google Gemini. With only the recorder on, calls never leave this phone.", 14, soft, null).setPadding(0, dp(8), 0, 0);
+            point(l, "1", FUN[0], "AI answers", "It talks to the caller and writes you a note.", null); point(l, "2", FUN[1], "Recorder as backup", "Takes a voice message when nobody answers.", null); point(l, "3", FUN[2], "You're in charge", "Turn each one on or off with a tap.", null); pill(foot, "Let's go", ink, bg, next);
+        }
         if (step == 1) {
             EditText n = new EditText(this); n.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PERSON_NAME | InputType.TYPE_TEXT_FLAG_CAP_WORDS); n.setSingleLine(); n.setHint("Your name"); n.setText(CallService.owner(this)); n.setTextSize(24); n.setTypeface(mid); n.setTextColor(ink); n.setHintTextColor(soft); n.setBackground(round(card, 24)); n.setPadding(dp(22), dp(18), dp(22), dp(18)); n.setFilters(new InputFilter[]{new InputFilter.LengthFilter(30)}); n.setContentDescription("Your name"); l.addView(n, wide(8));
             pill(foot, "Next", ink, bg, () -> { String v = cleanName(n); if (v.isEmpty()) { toast("Type your name first"); return; } if (!demo) prefs().edit().putString("name", v).apply(); next.run(); });

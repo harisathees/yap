@@ -68,9 +68,10 @@ The AI is not told the caller's number or saved contact name.
 ### With the recorder
 
 No AI and no internet. The app plays a busy message and a beep, then saves the caller's sound as a WAV file. The message
-is the owner's own recording from **Settings > Recorder's busy message** if there is one. Otherwise it is a ready-made Tamil one
+is the owner's own from **Settings > Recorder's busy message** if there is one: recorded there, or a sound file of up to 20 seconds. Otherwise it is a ready-made Tamil one
 (`assets/busy.pcm` for an owner called Hari, `busy_any.pcm` for anyone else). `BusySound` cuts the silence off the owner's
-recording, evens out the volume and adds the beep. **Recordings are not turned into text.**
+recording or file, evens out the volume and adds the beep. A file is picked in Android's file picker, so Yap needs no storage
+permission. `SoundFile` decodes it on the phone, and only the finished message is kept. **Recordings are not turned into text.**
 
 `Endpointer` decides when the caller has finished. For each piece of sound it:
 
@@ -234,14 +235,14 @@ left out of backups and phone-to-phone copies.
 |---|---|
 | `files/calls.json` | Each call: time, number, name given, note, chat, length |
 | `files/rec-<time>.wav` | Recordings, 16 kHz mono, about 2 MB a minute |
-| `files/busy-own.pcm` | Your own busy message, if you recorded one. **Delete all** keeps it |
+| `files/busy-own.pcm` | Your own busy message, if you recorded or uploaded one. **Delete all** keeps it |
 | `files/adb.key` | The app's private key for the helper and pairing |
 | `shared_prefs/settings.xml` | Settings and the Gemini key |
 
 Names and photos from your contacts are looked up when a screen is shown. They are not saved with the call or sent anywhere. Calls
 and recordings stay until you delete them or uninstall the app. Numbers, messages and keys are never written to the log.
 
-**What leaves the phone:** when the AI answers, the caller's sound and the instructions above go to Google. When you tap
+**What leaves the phone** (also on the tour's first page): when the AI answers, the caller's sound and the instructions above go to Google. When you tap
 **Share recording**, the app you pick can read that one file (`ShareProvider`). The file name has the date, not the number.
 
 ### Updates
@@ -264,7 +265,7 @@ To release a version: raise the version in `AndroidManifest.xml`, write one line
 | `CallAudio.java` | The helper that hears and speaks in calls |
 | `Helper.java` | The app's end of the link to the helper |
 | `Recorder.java`, `Endpointer.java` | Save a voice message, and notice when it is finished |
-| `BusyMessage.java`, `BusySound.java` | Record, tidy up and play the busy message |
+| `BusyMessage.java`, `SoundFile.java`, `BusySound.java` | Record or upload, tidy up and play the busy message |
 | `CallStore.java` | The call list |
 | `Starter.java`, `Adb.java`, `AdbKey.java` | Start the helper through the phone's developer connection |
 | `PairService.java`, `Pairing.java`, `Spake2.java` | Pair with a 6-digit code |

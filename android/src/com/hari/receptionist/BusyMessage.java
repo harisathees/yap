@@ -2,14 +2,15 @@ package com.hari.receptionist;
 
 import android.content.Context;
 import android.media.*;
+import android.net.Uri;
 import android.os.*;
 import java.io.*;
 import java.nio.file.*;
 import java.util.function.Consumer;
 
-/** What the recorder says before the beep: the owner's own recording, or one that comes with the app. */
+/** What the recorder says before the beep: the owner's own recording or sound file, or one that comes with the app. */
 class BusyMessage {
-    static final int MAX_S = 20; private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    static final int MAX_S = 20, MAX_FILE = 40 << 20; private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private volatile boolean on = true, keep; private final long began = SystemClock.elapsedRealtime();
 
     private static File file(Context c) { return c.getFileStreamPath("busy-own.pcm"); }
@@ -37,9 +38,30 @@ class BusyMessage {
             if (on) keep = true;  // reached the time limit
             if (!keep) return "";
             byte[] x = BusySound.finish(o.toByteArray()); if (x == null) return "I couldn't hear enough. Hold the phone closer and try again";
-            File t = c.getFileStreamPath("busy-own.tmp"); Files.write(t.toPath(), x); Files.move(t.toPath(), file(c).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); return "";
+            save(c, x); return "";
         } catch (IOException | RuntimeException e) { keep |= on; return "Could not record: " + e.getClass().getSimpleName(); }
         finally { if (r != null) r.release(); }
+    }
+    private static void save(Context c, byte[] x) throws IOException { File t = c.getFileStreamPath("busy-own.tmp"); Files.write(t.toPath(), x); Files.move(t.toPath(), file(c).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
+
+    /** Uses a sound file from the phone. done gets "" or what went wrong; it is not called after cancel(), which keeps the old message. */
+    static BusyMessage upload(Context c, Uri from, Consumer<String> done) {
+        BusyMessage m = new BusyMessage(); new Thread(() -> { String r = m.copy(c, from); if (m.on) MAIN.post(() -> done.accept(r)); }, "busy-upload").start(); return m;
+    }
+    private String copy(Context c, Uri from) {
+        File t = c.getFileStreamPath("busy-up.tmp");  // a copy first: files from online storage can't always be read out of order
+        try {
+            if (!"content".equals(from.getScheme())) throw new IOException("not from the file picker");
+            try (InputStream in = c.getContentResolver().openInputStream(from); OutputStream o = new FileOutputStream(t)) {
+                if (in == null) throw new IOException("nothing to read"); byte[] b = new byte[65536]; int n, all = 0;
+                while (on && (n = in.read(b)) > 0) { if ((all += n) > MAX_FILE) return "That file is too big. Pick one of up to " + MAX_S + " seconds"; o.write(b, 0, n); }
+            }
+            byte[] raw = SoundFile.read(t, MAX_S, () -> on); if (raw == null) return "";
+            byte[] x = BusySound.finish(raw); if (x == null) return "I couldn't hear enough in that file. Pick another one";
+            if (on) save(c, x); return "";
+        } catch (SoundFile.Bad e) { return e.getMessage(); }
+        catch (IOException | RuntimeException e) { return "I can't read that file. Try an MP3, M4A or WAV"; }
+        finally { t.delete(); }
     }
 
     /** Plays the current message on the phone until it ends or cancel() is called. */

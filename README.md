@@ -11,7 +11,7 @@ It needs no root, laptop, SIP provider, extra SIM or extra hardware.
 - **Recorder:** if the AI is off or fails, it says you are busy, beeps, records, and hangs up when the caller goes quiet.
 - **Two callers at once:** the second caller hears ringing. When Yap's first call ends, the recorder takes their message.
 - **You stay in charge:** answer the phone first and Yap stays out of it, or take over the call from the app.
-- **Your words:** change your name, the AI's greeting and the timing in Settings, and record the busy message in your own voice.
+- **Your words:** change your name, the AI's greeting and the timing in Settings, and record or upload your own busy message.
 
 With the AI on, Yap answers **every** caller you don't pick up, including family. There is no list of people to skip yet.
 
@@ -109,7 +109,7 @@ Gemini Live does the listening, thinking and speaking in one step, so there is n
 ## Known limits
 
 - The AI needs internet. Free Gemini keys allow only a limited number of calls a day.
-- The ready-made busy message is in Tamil only. You can record your own in Settings.
+- The ready-made busy message is in Tamil only. You can record or upload your own in Settings.
 - Only one caller can be heard at a time, so a second caller may give up while waiting.
 - Some banking apps complain while Developer options is on.
 
